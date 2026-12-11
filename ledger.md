@@ -4,8 +4,7 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 
 ## Waiting on Ryan
 
-### Merge
-- [ ] O-5 Merge the tap listing for ledgerdemain: `prmerge homebrew-tap 6`
+None.
 
 ## Open TODOs
 
@@ -23,6 +22,7 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 
 ## Done
 
+- 2026-12-11: the tap lists ledgerdemain in its README and CLAUDE.md (homebrew-tap PR #6).
 - 2026-12-11: v0.1.0 released to `sheatsley/tap`, installed on the mini and running under `brew services`; the first sync created 42 reminders from 15 ledgers with Reminders access granted to the service.
 - 2026-12-11: first Mac run: clean build, 28 tests pass, `sync --dry-run` from Terminal planned 43 reminders across 15 ledgers (PR #2 and this PR).
 - 2026-12-11: first version: scanner, parser, sync, `status`/`show`/`sync`/`watch`, formula template (PR #1).
