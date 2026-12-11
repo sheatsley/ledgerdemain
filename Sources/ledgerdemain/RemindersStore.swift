@@ -19,7 +19,7 @@ final class RemindersStore {
         var description: String {
             switch self {
             case .accessDenied:
-                return "no access to Reminders. Allow it in System Settings > Privacy & Security > Reminders, for ledgerdemain or, when run from a terminal, for the terminal app"
+                return "no access to Reminders. Allow it in System Settings > Privacy & Security > Reminders, for Ledgerdemain or, when run from a terminal, for the terminal app"
             case .noSource:
                 return "no Reminders account to create a list in"
             }
@@ -33,6 +33,11 @@ final class RemindersStore {
     static func key(from url: URL?) -> String? {
         guard let s = url?.absoluteString, s.hasPrefix(urlPrefix) else { return nil }
         return String(s.dropFirst(urlPrefix.count)).removingPercentEncoding
+    }
+
+    /// True when the user has refused Reminders access (or a policy has).
+    static var isDenied: Bool {
+        [.denied, .restricted].contains(EKEventStore.authorizationStatus(for: .reminder))
     }
 
     /// Whether ledgerdemain may use Reminders, for `status`.
