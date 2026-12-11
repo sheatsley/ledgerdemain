@@ -4,17 +4,16 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 
 ## Waiting on Ryan
 
-### Check
-- [ ] O-3 Release v0.1.0 and try it on the Mac mini
-  The build, tests and a dry run already pass on the mini. Fix the two ledgers that put notes on the title line first (see Decisions), then push a signed `v0.1.0` tag, run `scripts/update-tap.sh`, `brew install sheatsley/tap/ledgerdemain`, `ledgerdemain status`, `ledgerdemain sync --dry-run`, then `brew services start ledgerdemain` and allow Reminders access. Report any build errors or prompts back to the thread.
+### Merge
+- [ ] O-5 Merge the tap listing for ledgerdemain: `prmerge homebrew-tap 6`
 
 ## Open TODOs
 
-- [ ] Add ledgerdemain to the tap's README and CLAUDE.md (a PR in `sheatsley/homebrew-tap`) once the project is complete.
+- None.
 
 ## In progress
 
-- Release v0.1.0 (O-3).
+- None.
 
 ## Undecided (don't build unasked)
 
@@ -24,6 +23,7 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 
 ## Done
 
+- 2026-12-11: v0.1.0 released to `sheatsley/tap`, installed on the mini and running under `brew services`; the first sync created 42 reminders from 15 ledgers with Reminders access granted to the service.
 - 2026-12-11: first Mac run: clean build, 28 tests pass, `sync --dry-run` from Terminal planned 43 reminders across 15 ledgers (PR #2 and this PR).
 - 2026-12-11: first version: scanner, parser, sync, `status`/`show`/`sync`/`watch`, formula template (PR #1).
 
