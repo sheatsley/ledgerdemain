@@ -19,7 +19,7 @@ final class RemindersStore {
         var description: String {
             switch self {
             case .accessDenied:
-                return "no access to Reminders; allow ledgerdemain in System Settings > Privacy & Security > Reminders"
+                return "no access to Reminders. Allow it in System Settings > Privacy & Security > Reminders, for ledgerdemain or, when run from a terminal, for the terminal app"
             case .noSource:
                 return "no Reminders account to create a list in"
             }

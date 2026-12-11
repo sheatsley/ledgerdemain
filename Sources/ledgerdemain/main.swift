@@ -44,7 +44,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 // Arguments
 var args = Array(CommandLine.arguments.dropFirst())
-var configPath: String?
+var configArg: String?
 var dryRun = false
 var command: String?
 while !args.isEmpty {
@@ -58,7 +58,7 @@ while !args.isEmpty {
         exit(0)
     case "--config":
         guard !args.isEmpty else { fail("--config needs a path", code: 2) }
-        configPath = args.removeFirst()
+        configArg = args.removeFirst()
     case "--dry-run", "-n":
         dryRun = true
     case "status", "show", "sync", "watch":
@@ -71,11 +71,13 @@ while !args.isEmpty {
 guard let command else { fail("no command\n\(usage)", code: 2) }
 if dryRun && command != "sync" { fail("--dry-run goes with sync", code: 2) }
 
+// Constants from here on, so the sync functions can run on any queue
+let configPath = configArg
 let resolvedConfigPath = configPath ?? Config.defaultPath()
 let statePath = SyncRecord.defaultPath()
 
 /// Reads the config (an explicit --config must exist) and every ledger.
-func loadAll(reportWarnings: Bool) throws -> (Config, Scan, [LoadedLedger]) {
+@Sendable func loadAll(reportWarnings: Bool) throws -> (Config, Scan, [LoadedLedger]) {
     let config = try Config.load(path: resolvedConfigPath, required: configPath != nil)
     let scan = scanLedgers(config)
     let loaded = scan.sources.map { loadLedger($0, list: config.list) }
@@ -91,7 +93,7 @@ func loadAll(reportWarnings: Bool) throws -> (Config, Scan, [LoadedLedger]) {
 /// One sync. Records the outcome for `status` unless it is a dry run.
 /// Returns false on failure.
 @discardableResult
-func runSync(dryRun: Bool) -> Bool {
+@Sendable func runSync(dryRun: Bool) -> Bool {
     #if canImport(EventKit)
     func record(_ r: SyncRecord) {
         guard !dryRun else { return }
@@ -190,7 +192,7 @@ case "show":
             let kind = item.kind.map { "[\($0)] " } ?? ""
             let id = item.id.map { "\($0) " } ?? ""
             print("  - \(kind)\(id)\(item.title)")
-            for line in item.notes.split(separator: "\n", omittingEmptySubsequences: false) {
+            for line in item.notes.split(separator: "\n", omittingEmptySubsequences: false) where !item.notes.isEmpty {
                 print("      \(line)")
             }
         }

@@ -8,10 +8,9 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 - [ ] O-1 Sync trigger: file events plus a 15-minute backstop, or polling only
   Built as `ledgerdemain watch` (FSEvents on the scan roots, plus a full sync every 15 minutes), run by `brew services`. Polling only would drop `watch` and use `run_type :interval` in the formula. Recommendation: keep `watch`.
 
-### Merge
-- [ ] O-2 Merge the first PR: `prmerge ledgerdemain 1`
-
 ### Check
+- [ ] O-4 Run the first Reminders dry run in Terminal
+  In `~/repos/ledgerdemain` on the mini: `swift build && .build/debug/ledgerdemain sync --dry-run`. macOS asks whether Terminal may use Reminders (a binary started from Terminal or Claude Code is judged as its parent app); allow it. Nothing is written in a dry run. Paste the output to the thread.
 - [ ] O-3 Release v0.1.0 and try it on the Mac mini
   The macOS-only code (EventKit store, FSEvents watcher, `watch`) has not been compiled yet. On the mini: `swift build` and `swift test`, then push a signed `v0.1.0` tag, run `scripts/update-tap.sh`, `brew install sheatsley/tap/ledgerdemain`, `ledgerdemain status`, `ledgerdemain sync --dry-run`, then `brew services start ledgerdemain` and allow Reminders access. Report any build errors or prompts back to the thread.
 
@@ -21,7 +20,7 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 
 ## In progress
 
-- Initial build: branch `claude/project-thread-azgb6m`, PR 1.
+- First test on the Mac mini (PR 2): build is clean; tests moved to swift-testing since the Command Line Tools lack XCTest; `status` and `show` work on all ledgers. The dry run needs Ryan in Terminal (O-4).
 
 ## Undecided (don't build unasked)
 
@@ -30,6 +29,8 @@ Open work and decisions for this repo. Kept in sync with the Reminders project l
 - Real Reminders sections through Apple's private ReminderKit framework (rejected for now: can break with any macOS update).
 
 ## Done
+
+- 2026-12-11: first version: scanner, parser, sync, `status`/`show`/`sync`/`watch`, formula template (PR #1).
 
 ## Decisions
 

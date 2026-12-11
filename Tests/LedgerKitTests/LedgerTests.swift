@@ -1,7 +1,8 @@
-import XCTest
+import Foundation
+import Testing
 @testable import LedgerKit
 
-final class LedgerTests: XCTestCase {
+struct LedgerTests {
     // The example from the format spec, inside a fuller ledger
     let specExample = """
     # Ledger
@@ -29,11 +30,11 @@ final class LedgerTests: XCTestCase {
     - Ryan decided something.
     """
 
-    func testSpecExample() {
+    @Test func parsesSpecExample() {
         let ledger = Ledger.parse(specExample)
-        XCTAssertTrue(ledger.hasSection)
-        XCTAssertEqual(ledger.warnings, [])
-        XCTAssertEqual(ledger.items, [
+        #expect(ledger.hasSection)
+        #expect(ledger.warnings == [])
+        #expect(ledger.items == [
             LedgerItem(id: "O-25", title: "Spot-check the import counts against the source files",
                        notes: "Three sample files are in the shared folder.", kind: "Check", line: 8),
             LedgerItem(id: "O-6", title: ".gitignore additions",
@@ -42,27 +43,27 @@ final class LedgerTests: XCTestCase {
         ])
     }
 
-    func testMissingSection() {
+    @Test func missingSection() {
         let ledger = Ledger.parse("# Ledger\n\n## Open\n\n- [ ] something\n")
-        XCTAssertFalse(ledger.hasSection)
-        XCTAssertEqual(ledger.items, [])
-        XCTAssertEqual(ledger.warnings.count, 1)
+        #expect(!(ledger.hasSection))
+        #expect(ledger.items == [])
+        #expect(ledger.warnings.count == 1)
     }
 
-    func testNoneIsEmptyButPresent() {
+    @Test func noneIsEmptyButPresent() {
         let ledger = Ledger.parse("## Waiting on Ryan\n\nNone.\n\n## Done\n")
-        XCTAssertTrue(ledger.hasSection)
-        XCTAssertEqual(ledger.items, [])
-        XCTAssertEqual(ledger.warnings, [])
+        #expect(ledger.hasSection)
+        #expect(ledger.items == [])
+        #expect(ledger.warnings == [])
     }
 
-    func testCheckedItemsAreDone() {
+    @Test func checkedItemsAreDone() {
         let ledger = Ledger.parse("## Waiting on Ryan\n- [x] O-1 Done thing\n- [X] Also done\n- [ ] Open thing\n")
-        XCTAssertEqual(ledger.items.map(\.isDone), [true, true, false])
-        XCTAssertEqual(ledger.openItems.map(\.title), ["Open thing"])
+        #expect(ledger.items.map(\.isDone) == [true, true, false])
+        #expect(ledger.openItems.map(\.title) == ["Open thing"])
     }
 
-    func testNotesKeepRelativeIndentAndInnerBlankLines() {
+    @Test func notesKeepRelativeIndentAndInnerBlankLines() {
         let text = """
         ## Waiting on Ryan
         - [ ] Housekeeping
@@ -74,11 +75,11 @@ final class LedgerTests: XCTestCase {
         Trailing paragraph.
         """
         let ledger = Ledger.parse(text)
-        XCTAssertEqual(ledger.items.count, 1)
-        XCTAssertEqual(ledger.items[0].notes, "- [ ] Archive the old repo.\n  Then delete it.\n\n- [ ] Rerun the scan.")
+        #expect(ledger.items.count == 1)
+        #expect(ledger.items[0].notes == "- [ ] Archive the old repo.\n  Then delete it.\n\n- [ ] Rerun the scan.")
     }
 
-    func testCommentsAndFencesAreIgnored() {
+    @Test func commentsAndFencesAreIgnored() {
         let text = """
         ```markdown
         ## Waiting on Ryan
@@ -102,17 +103,17 @@ final class LedgerTests: XCTestCase {
         ## Next
         """
         let ledger = Ledger.parse(text)
-        XCTAssertEqual(ledger.warnings, [])
-        XCTAssertEqual(ledger.items.map(\.title), ["Real item", "Second item"])
-        XCTAssertEqual(ledger.items[0].notes, "Real note.")
+        #expect(ledger.warnings == [])
+        #expect(ledger.items.map(\.title) == ["Real item", "Second item"])
+        #expect(ledger.items[0].notes == "Real note.")
     }
 
-    func testSectionEndsAtNextHeading() {
+    @Test func sectionEndsAtNextHeading() {
         let text = "## Waiting on Ryan\n- [ ] A\n# Top\n- [ ] B\n"
-        XCTAssertEqual(Ledger.parse(text).items.map(\.title), ["A"])
+        #expect(Ledger.parse(text).items.map(\.title) == ["A"])
     }
 
-    func testTemplateWithPlaceholdersAndComments() {
+    @Test func templateWithPlaceholdersAndComments() {
         // The repo-ledger template's section, as a new repo starts with it
         let text = """
         ## Waiting on Ryan
@@ -127,13 +128,13 @@ final class LedgerTests: XCTestCase {
         ## Open TODOs
         """
         let ledger = Ledger.parse(text)
-        XCTAssertEqual(ledger.warnings, [])
-        XCTAssertEqual(ledger.items, [
+        #expect(ledger.warnings == [])
+        #expect(ledger.items == [
             LedgerItem(id: "O-1", title: "Look at it", notes: "Indented lines become the reminder's notes.", kind: "Check", line: 7),
         ])
     }
 
-    func testIDs() {
+    @Test func iDs() {
         let text = """
         ## Waiting on Ryan
         - [ ] O-25
@@ -145,16 +146,16 @@ final class LedgerTests: XCTestCase {
         | 1 | Numbered row | |
         """
         let ledger = Ledger.parse(text)
-        XCTAssertEqual(ledger.items.map(\.id), ["O-25", nil, "OX-12345", nil, nil])
-        XCTAssertEqual(ledger.items.map(\.title), ["O-25", "o-25 lowercase is not an ID", "Long ID", "O-2b not an ID", "Numbered row"])
+        #expect(ledger.items.map(\.id) == ["O-25", nil, "OX-12345", nil, nil])
+        #expect(ledger.items.map(\.title) == ["O-25", "o-25 lowercase is not an ID", "Long ID", "O-2b not an ID", "Numbered row"])
     }
 
-    func testTitleMarkdownIsRemoved() {
+    @Test func titleMarkdownIsRemoved() {
         let ledger = Ledger.parse("## Waiting on Ryan\n- [ ] Merge **PR 12** with `prmerge` per [the docs](https://example.com) [sic]\n")
-        XCTAssertEqual(ledger.items[0].title, "Merge PR 12 with prmerge per the docs [sic]")
+        #expect(ledger.items[0].title == "Merge PR 12 with prmerge per the docs [sic]")
     }
 
-    func testTableColumnsByHeaderAndEscapes() {
+    @Test func tableColumnsByHeaderAndEscapes() {
         let text = """
         ## Waiting on Ryan
         | Notes | Item | # |
@@ -162,16 +163,16 @@ final class LedgerTests: XCTestCase {
         | a \\| b<br>c | Pick one | D-3 |
         """
         let ledger = Ledger.parse(text)
-        XCTAssertEqual(ledger.items, [LedgerItem(id: "D-3", title: "Pick one", notes: "a | b\nc", line: 4)])
+        #expect(ledger.items == [LedgerItem(id: "D-3", title: "Pick one", notes: "a | b\nc", line: 4)])
     }
 
-    func testHeaderlessTableWarns() {
+    @Test func headerlessTableWarns() {
         let ledger = Ledger.parse("## Waiting on Ryan\n| O-1 | Thing | Note |\n")
-        XCTAssertEqual(ledger.items, [LedgerItem(id: "O-1", title: "Thing", notes: "Note", line: 2)])
-        XCTAssertEqual(ledger.warnings.count, 1)
+        #expect(ledger.items == [LedgerItem(id: "O-1", title: "Thing", notes: "Note", line: 2)])
+        #expect(ledger.warnings.count == 1)
     }
 
-    func testWarnings() {
+    @Test func warnings() {
         let text = """
         ## Waiting on Ryan
         - Plain bullet
@@ -182,12 +183,12 @@ final class LedgerTests: XCTestCase {
         ## Waiting on Ryan
         """
         let ledger = Ledger.parse(text)
-        XCTAssertEqual(ledger.items.map(\.title), ["First"])
-        XCTAssertEqual(ledger.warnings.count, 5, "\(ledger.warnings)")
+        #expect(ledger.items.map(\.title) == ["First"])
+        #expect(ledger.warnings.count == 5, "\(ledger.warnings)")
     }
 
-    func testCRLF() {
+    @Test func cRLF() {
         let ledger = Ledger.parse("## Waiting on Ryan\r\n- [ ] A\r\n  note\r\n")
-        XCTAssertEqual(ledger.items, [LedgerItem(title: "A", notes: "note", line: 2)])
+        #expect(ledger.items == [LedgerItem(title: "A", notes: "note", line: 2)])
     }
 }

@@ -6,7 +6,7 @@ ledgerdemain is a macOS command-line tool that scans `~/repos/*/ledger.md`, read
 
 - `Sources/LedgerKit/`: ledger parsing (`Ledger.swift`), the optional config file (`Config.swift`), scanning and reading ledgers (`Load.swift`), sync planning (`Sync.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
 - `Sources/ledgerdemain/`: the CLI (`main.swift`), the EventKit store (`RemindersStore.swift`) and the FSEvents watcher (`Watcher.swift`); the last two are macOS only. `Info.plist` is embedded in the binary for the Reminders permission prompt.
-- `Tests/LedgerKitTests/`: XCTest unit tests for LedgerKit.
+- `Tests/LedgerKitTests/`: swift-testing unit tests for LedgerKit (the Command Line Tools ship swift-testing but not XCTest).
 - `docs/format.md`: the ledger format. Its rules match Ryan's private ledger template; keep its examples generic.
 - `packaging/homebrew/ledgerdemain.rb`: the formula template; `scripts/update-tap.sh` fills it in.
 

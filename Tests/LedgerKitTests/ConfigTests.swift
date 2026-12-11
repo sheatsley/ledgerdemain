@@ -1,33 +1,34 @@
-import XCTest
+import Foundation
+import Testing
 @testable import LedgerKit
 
-final class ConfigTests: XCTestCase {
+struct ConfigTests {
     func parse(_ text: String) throws -> Config {
         try Config.parse(text, baseDirectory: "/cfg", home: "/Users/r")
     }
 
-    func testDefaults() throws {
+    @Test func defaults() throws {
         let expected = Config(roots: ["/Users/r/repos"], exclude: [], list: "ledgerdemain")
-        XCTAssertEqual(try parse(""), expected)
-        XCTAssertEqual(try parse("# only a comment\n\n"), expected)
-        XCTAssertEqual(Config.defaults(home: "/Users/r"), expected)
+        #expect(try parse("") == expected)
+        #expect(try parse("# only a comment\n\n") == expected)
+        #expect(Config.defaults(home: "/Users/r") == expected)
     }
 
-    func testAllKeys() throws {
+    @Test func allKeys() throws {
         let config = try parse("""
         roots = ["~/repos", 'work', "/srv/a#b"]  # scan these
         exclude = ["scratch", "old \\"one\\""]
         list = "Waiting # on me"
         """)
-        XCTAssertEqual(config, Config(roots: ["/Users/r/repos", "/cfg/work", "/srv/a#b"],
+        #expect(config == Config(roots: ["/Users/r/repos", "/cfg/work", "/srv/a#b"],
                                       exclude: ["scratch", "old \"one\""], list: "Waiting # on me"))
     }
 
-    func testEmptyExclude() throws {
-        XCTAssertEqual(try parse("exclude = []").exclude, [])
+    @Test func emptyExclude() throws {
+        #expect(try parse("exclude = []").exclude == [])
     }
 
-    func testErrors() {
+    @Test func errors() {
         let bad = [
             "[ledger]",                    // tables
             "roots = \"~/repos\"",         // not a list
@@ -44,20 +45,20 @@ final class ConfigTests: XCTestCase {
             "list",                        // no value
         ]
         for text in bad {
-            XCTAssertThrowsError(try parse(text), text)
+            #expect(throws: (any Error).self, Comment(rawValue: text)) { try parse(text) }
         }
     }
 
-    func testLoadMissingFile() throws {
+    @Test func loadMissingFile() throws {
         let path = "/nonexistent/ledgerdemain/config.toml"
-        XCTAssertEqual(try Config.load(path: path, home: "/h"), Config.defaults(home: "/h"))
-        XCTAssertThrowsError(try Config.load(path: path, required: true, home: "/h"))
+        #expect(try Config.load(path: path, home: "/h") == Config.defaults(home: "/h"))
+        #expect(throws: (any Error).self) { try Config.load(path: path, required: true, home: "/h") }
     }
 
-    func testDefaultPaths() {
-        XCTAssertEqual(Config.defaultPath(environment: [:], home: "/h"), "/h/.config/ledgerdemain/config.toml")
-        XCTAssertEqual(Config.defaultPath(environment: ["XDG_CONFIG_HOME": "/x"], home: "/h"), "/x/ledgerdemain/config.toml")
-        XCTAssertEqual(Config.defaultPath(environment: ["LEDGERDEMAIN_CONFIG": "/c.toml", "XDG_CONFIG_HOME": "/x"], home: "/h"), "/c.toml")
-        XCTAssertEqual(SyncRecord.defaultPath(environment: [:], home: "/h"), "/h/.local/state/ledgerdemain/last-sync.json")
+    @Test func defaultPaths() {
+        #expect(Config.defaultPath(environment: [:], home: "/h") == "/h/.config/ledgerdemain/config.toml")
+        #expect(Config.defaultPath(environment: ["XDG_CONFIG_HOME": "/x"], home: "/h") == "/x/ledgerdemain/config.toml")
+        #expect(Config.defaultPath(environment: ["LEDGERDEMAIN_CONFIG": "/c.toml", "XDG_CONFIG_HOME": "/x"], home: "/h") == "/c.toml")
+        #expect(SyncRecord.defaultPath(environment: [:], home: "/h") == "/h/.local/state/ledgerdemain/last-sync.json")
     }
 }
