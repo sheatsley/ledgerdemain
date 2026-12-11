@@ -1,0 +1,138 @@
+#if canImport(EventKit)
+import EventKit
+import Foundation
+import LedgerKit
+
+/// Reads and writes the reminders ledgerdemain manages. A reminder is
+/// managed when its URL is `ledgerdemain://item/<key>`; every other
+/// reminder is ignored.
+final class RemindersStore {
+    static let urlPrefix = "ledgerdemain://item/"
+    private static let keyCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~/"))
+
+    private let store = EKEventStore()
+    private var reminders: [String: EKReminder] = [:]
+
+    enum Failure: Error, CustomStringConvertible {
+        case accessDenied
+        case noSource
+        var description: String {
+            switch self {
+            case .accessDenied:
+                return "no access to Reminders; allow ledgerdemain in System Settings > Privacy & Security > Reminders"
+            case .noSource:
+                return "no Reminders account to create a list in"
+            }
+        }
+    }
+
+    static func url(forKey key: String) -> URL? {
+        URL(string: urlPrefix + (key.addingPercentEncoding(withAllowedCharacters: keyCharacters) ?? key))
+    }
+
+    static func key(from url: URL?) -> String? {
+        guard let s = url?.absoluteString, s.hasPrefix(urlPrefix) else { return nil }
+        return String(s.dropFirst(urlPrefix.count)).removingPercentEncoding
+    }
+
+    /// Whether ledgerdemain may use Reminders, for `status`.
+    static func accessDescription() -> String {
+        let status = EKEventStore.authorizationStatus(for: .reminder)
+        if #available(macOS 14.0, *) {
+            switch status {
+            case .fullAccess: return "allowed"
+            case .writeOnly: return "write only (needs full access)"
+            default: break
+            }
+        }
+        switch status {
+        case .notDetermined: return "not asked yet (the first sync asks)"
+        case .denied: return "denied (allow in System Settings > Privacy & Security > Reminders)"
+        case .restricted: return "restricted"
+        default: return "allowed"
+        }
+    }
+
+    /// Asks for full access to Reminders; macOS prompts the first time.
+    func requestAccess() throws {
+        let done = DispatchSemaphore(value: 0)
+        var granted = false
+        var failure: Error?
+        let completion: (Bool, Error?) -> Void = { ok, error in
+            granted = ok
+            failure = error
+            done.signal()
+        }
+        if #available(macOS 14.0, *) {
+            store.requestFullAccessToReminders(completion: completion)
+        } else {
+            store.requestAccess(to: .reminder, completion: completion)
+        }
+        done.wait()
+        if let failure { throw failure }
+        if !granted { throw Failure.accessDenied }
+    }
+
+    /// Every managed reminder, in any list, completed or not.
+    func managedReminders() -> [ExistingReminder] {
+        let predicate = store.predicateForReminders(in: nil)
+        let done = DispatchSemaphore(value: 0)
+        var all: [EKReminder] = []
+        store.fetchReminders(matching: predicate) { found in
+            all = found ?? []
+            done.signal()
+        }
+        done.wait()
+        var result: [ExistingReminder] = []
+        for reminder in all {
+            guard let key = Self.key(from: reminder.url) else { continue }
+            let handle = reminder.calendarItemIdentifier
+            reminders[handle] = reminder
+            result.append(ExistingReminder(handle: handle, key: key, title: reminder.title ?? "",
+                                           notes: reminder.notes ?? "", isCompleted: reminder.isCompleted))
+        }
+        return result
+    }
+
+    func apply(_ actions: [SyncAction]) throws {
+        for action in actions {
+            switch action {
+            case .create(let want):
+                let reminder = EKReminder(eventStore: store)
+                reminder.calendar = try calendar(named: want.list)
+                reminder.title = want.title
+                reminder.notes = want.notes.isEmpty ? nil : want.notes
+                reminder.url = Self.url(forKey: want.key)
+                try store.save(reminder, commit: false)
+            case .update(let handle, let want):
+                guard let reminder = reminders[handle] else { continue }
+                reminder.title = want.title
+                reminder.notes = want.notes.isEmpty ? nil : want.notes
+                try store.save(reminder, commit: false)
+            case .complete(let handle, _, _):
+                guard let reminder = reminders[handle] else { continue }
+                reminder.isCompleted = true
+                try store.save(reminder, commit: false)
+            }
+        }
+        try store.commit()
+    }
+
+    /// The reminders list with this name, created in the default account
+    /// if it doesn't exist.
+    private func calendar(named name: String) throws -> EKCalendar {
+        if let found = store.calendars(for: .reminder).first(where: { $0.title == name }) {
+            return found
+        }
+        guard let source = store.defaultCalendarForNewReminders()?.source
+            ?? store.sources.first(where: { $0.sourceType == .local }) else {
+            throw Failure.noSource
+        }
+        let calendar = EKCalendar(for: .reminder, eventStore: store)
+        calendar.title = name
+        calendar.source = source
+        try store.saveCalendar(calendar, commit: true)
+        return calendar
+    }
+}
+#endif

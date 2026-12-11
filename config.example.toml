@@ -1,0 +1,14 @@
+# ledgerdemain settings. Optional: without this file ledgerdemain scans
+# ~/repos/*/ledger.md and uses the Reminders list "ledgerdemain".
+# Copy to ~/.config/ledgerdemain/config.toml and change what you need.
+
+# Folders whose subfolders are scanned for ledger.md. "~" is your home
+# folder; a relative path is taken from this file's folder. `watch` reads
+# this at start, so restart the service after changing it.
+roots = ["~/repos"]
+
+# Repo folder names to skip.
+exclude = []
+
+# The Reminders list for every reminder. ledgerdemain creates it if needed.
+list = "ledgerdemain"
