@@ -1,74 +1,63 @@
-#!/bin/sh
-# Publish a ledgerdemain release to the Homebrew tap (sheatsley/tap). Run on
-# the Mac after the signed vVERSION tag is pushed. It checks that the tag is
-# signed and that GitHub's tarball matches it, fills in
-# packaging/homebrew/ledgerdemain.rb, runs the tap's checks, shows the diff,
-# and on confirmation commits it (signed) to the tap's main branch and pushes.
-#
-# usage: scripts/update-tap.sh [VERSION]   (default: the version in the source)
+#!/usr/bin/env bash
+# Points the ledgerdemain cask in the sheatsley/tap Homebrew tap at a released
+# version, removes the retired formula if the tap still has it, runs the tap's
+# checks, shows the diff, and on confirmation commits it (signed) to the tap's
+# main branch and pushes. Called by release.sh after the GitHub release is
+# published, since the checks download it. If a check fails or you cancel, the
+# tap is left unchanged: fix packaging/homebrew/ and run this again by hand.
+# Usage: scripts/update-tap.sh X.Y.Z <sha256 of Ledgerdemain-X.Y.Z.zip>
 # TAP_DIR overrides the tap checkout (default: ~/repos/homebrew-tap).
-set -eu
-cd "$(dirname "$0")/.."
-repo=$(pwd)
+set -euo pipefail
+
+TAP_KEY="D4FA4A5C5DA6CCB90433D9921A2405C9E6BFBE34"
+TAP_DIR="${TAP_DIR:-$HOME/repos/homebrew-tap}"
 
 die() { echo "update-tap: $*" >&2; exit 1; }
-# Put the tap's formula back as committed (or remove a new one)
-restore() {
-  if git cat-file -e HEAD:Formula/ledgerdemain.rb 2>/dev/null; then
-    git checkout HEAD -- Formula/ledgerdemain.rb
-  else
-    git rm --quiet --cached --ignore-unmatch Formula/ledgerdemain.rb
-    rm -f Formula/ledgerdemain.rb
-  fi
-}
 
-tap_key=D4FA4A5C5DA6CCB90433D9921A2405C9E6BFBE34
-tap_dir=${TAP_DIR:-$HOME/repos/homebrew-tap}
-version=${1:-$(sed -n 's/^let version = "\([0-9.]*\)"$/\1/p' Sources/ledgerdemain/main.swift)}
-tag="v$version"
-url="https://github.com/sheatsley/ledgerdemain/archive/refs/tags/$tag.tar.gz"
-echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || die "bad version: $version"
-
-# The tag must be on GitHub, unchanged, and signed by a key gpg trusts
-git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" || die "no tag $tag on origin"
-git verify-tag "$tag" || die "$tag is not signed"
-
-# GitHub's tarball must hold exactly the tagged tree
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-curl --fail --silent --show-error --location --proto '=https' --output "$work/src.tar.gz" "$url"
-sha256=$(shasum -a 256 "$work/src.tar.gz" | cut -d ' ' -f 1)
-mkdir "$work/github" "$work/tag"
-tar -xzf "$work/src.tar.gz" -C "$work/github"
-git archive --prefix="ledgerdemain-$version/" "$tag" | tar -x -C "$work/tag"
-diff -r "$work/github" "$work/tag" >/dev/null || die "GitHub tarball differs from $tag"
+cd "$(dirname "$0")/.."
+REPO_DIR="$(pwd)"
+VERSION="${1:-}"
+ZIP_SHA="${2:-}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ -n "$ZIP_SHA" ] || die "usage: scripts/update-tap.sh X.Y.Z <zip sha256>"
 
 # The tap must be a clean, up-to-date main whose HEAD Ryan signed
-cd "$tap_dir"
-[ "$(git symbolic-ref --short HEAD)" = main ] || die "$tap_dir is not on main"
-[ -z "$(git status --porcelain)" ] || die "$tap_dir has uncommitted changes"
+cd "$TAP_DIR" || die "no tap checkout at $TAP_DIR (set TAP_DIR)"
+[ "$(git symbolic-ref --short HEAD)" = main ] || die "$TAP_DIR is not on main"
+[ -z "$(git status --porcelain)" ] || die "$TAP_DIR has uncommitted changes"
 git pull --quiet --ff-only origin main
 # (the last VALIDSIG field is the primary key, which also covers its subkeys)
-status=$(git verify-commit --raw HEAD 2>&1) || die "tap HEAD has no good signature"
-echo "$status" | awk -v key="$tap_key" \
-  '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && $NF == key { ok = 1 } END { exit !ok }' \
-  || die "tap HEAD is not signed by $tap_key"
+STATUS="$(git verify-commit --raw HEAD 2>&1)" || die "tap HEAD has no good signature"
+echo "$STATUS" | awk -v key="$TAP_KEY" \
+    '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && $NF == key { ok = 1 } END { exit !ok }' \
+    || die "tap HEAD is not signed by $TAP_KEY"
 
-# Fill in the formula, check it, and confirm before publishing
-sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$sha256/g" \
-  "$repo/packaging/homebrew/ledgerdemain.rb" > Formula/ledgerdemain.rb
-if [ -z "$(git status --porcelain Formula/ledgerdemain.rb)" ]; then
-  echo "Formula/ledgerdemain.rb is already at $version"
-  exit 0
+# The tap was clean, so a hard reset undoes only this script's edits
+restore() { git reset --quiet --hard HEAD; git clean --quiet -f -- Casks/ledgerdemain.rb; }
+
+# Fill in the cask, and remove the formula it replaces (dropped after 0.1.0)
+mkdir -p Casks
+sed -e "s/__VERSION__/$VERSION/g" -e "s/__ZIP_SHA256__/$ZIP_SHA/g" \
+    "$REPO_DIR/packaging/homebrew/cask.rb" > Casks/ledgerdemain.rb
+git add Casks/ledgerdemain.rb
+if [ -n "$(git ls-files -- Formula/ledgerdemain.rb)" ]; then
+    git rm --quiet -- Formula/ledgerdemain.rb
 fi
-make check || { restore; die "tap checks failed"; }
-git add --intent-to-add Formula/ledgerdemain.rb
-git --no-pager diff Formula/ledgerdemain.rb
-printf 'Commit and push ledgerdemain %s to the tap? [y/N] ' "$version"
-read -r answer
-if [ "$answer" != y ]; then
-  restore
-  die "cancelled; tap left unchanged"
+if git diff --cached --quiet; then
+    echo "The tap already has ledgerdemain $VERSION"
+    exit 0
 fi
-git commit --quiet --gpg-sign="$tap_key" -m "feat(ledgerdemain): update formula to $version" Formula/ledgerdemain.rb
-git push origin main
+
+# Check, show the change, and confirm before publishing
+make check || { restore; die "the tap's checks failed; tap left unchanged. Fix the cause, then run: scripts/update-tap.sh $VERSION $ZIP_SHA"; }
+git --no-pager diff --cached --stat
+git --no-pager diff --cached -- Casks/ledgerdemain.rb
+printf 'Commit and push ledgerdemain %s to the tap? [y/N] ' "$VERSION"
+read -r ANSWER
+if [ "$ANSWER" != y ]; then
+    restore
+    die "cancelled; tap left unchanged"
+fi
+git commit --quiet --gpg-sign="$TAP_KEY" -m "feat(ledgerdemain): update cask to $VERSION"
+git verify-commit HEAD >/dev/null 2>&1 || die "the new tap commit's signature did not verify; not pushing"
+git push --quiet origin main
+echo "Updated the tap to ledgerdemain $VERSION"
