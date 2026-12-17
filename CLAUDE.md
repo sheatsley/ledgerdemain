@@ -6,8 +6,8 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that scans `~/repos/*/
 
 - `Sources/LedgerKit/`: ledger parsing (`Ledger.swift`), the optional config file (`Config.swift`), scanning and reading ledgers (`Load.swift`), sync planning (`Sync.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
 - `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (loading and one sync, shared); the EventKit store (`RemindersStore.swift`) and the FSEvents watcher (`Watcher.swift`), macOS only.
-- `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About window, login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` and `AppIconArt.swift` are placeholders until Ryan picks an icon (style notes: Stagehand's icon).
-- `Resources/Info.plist`: the app's Info.plist template (Reminders usage strings, `LSUIElement`); `scripts/build.sh` fills it in. `Resources/AppIcon.png`, if present, becomes the app icon.
+- `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About window, login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` draws the menu bar icon.
+- `Resources/Info.plist`: the app's Info.plist template (Reminders usage strings, `LSUIElement`); `scripts/build.sh` fills it in. `Resources/AppIcon.png` becomes the app icon; it is made from `Resources/AppIcon.svg` (edit that, then `rsvg-convert Resources/AppIcon.svg -o Resources/AppIcon.png`, from `librsvg2-bin`).
 - `Tests/LedgerKitTests/`: swift-testing unit tests for LedgerKit (the Command Line Tools ship swift-testing but not XCTest).
 - `docs/format.md`: the ledger format as the parser reads it. Ryan's ledger template is stricter (checkboxes only, ID required). Keep its examples generic.
 - `docs/decisions.md`: what was settled, by whom and when.

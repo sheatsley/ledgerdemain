@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Source of AppIcon.png: a two-line checklist on a charcoal tile, on Apple's
+       icon grid (824-point tile, 100-point margin). Drawn here rather than taken
+       from SF Symbols, which Apple doesn't allow in app icons. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2b2b2e"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="386" cy="410" r="79" fill="#fff" stroke="none"/>
+    <path d="M 352 414 L 377 442 L 420 380" stroke="#2b2b2e" stroke-width="21"/>
+    <circle cx="386" cy="614" r="63" stroke-width="32"/>
+    <path d="M 526 410 H 698 M 526 614 H 698" stroke-width="36"/>
+  </g>
+</svg>

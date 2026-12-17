@@ -12,7 +12,7 @@ struct AboutView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Icon, name, and version, centered like About This Mac
-            Image(nsImage: icon)
+            Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 128, height: 128)
             Text(info.name)
@@ -46,14 +46,6 @@ struct AboutView: View {
         .padding(.top, 34)
         .padding(.bottom, 18)
         .frame(width: 290, height: 400)
-    }
-
-    /// The bundle's icon if build.sh added one (from Resources/AppIcon.png),
-    /// otherwise the drawn placeholder.
-    private var icon: NSImage {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") != nil
-            ? NSApp.applicationIconImage
-            : AppIconArt.make()
     }
 
     /// Builds one grid row: a right-aligned white label and a left-aligned gray value.
