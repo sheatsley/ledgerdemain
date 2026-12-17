@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: build.sh replaces the __PLACEHOLDERS__ and writes the result into the .app bundle. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>__NAME__</string>
+	<key>CFBundleDisplayName</key>
+	<string>__NAME__</string>
+	<key>CFBundleExecutable</key>
+	<string>__EXECUTABLE__</string>
+	<key>CFBundleIdentifier</key>
+	<string>__BUNDLE_ID__</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>__COPYRIGHT__</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Ledgerdemain adds the items waiting on you in your project ledgers to Reminders, and completes them when they leave the ledger.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Ledgerdemain adds the items waiting on you in your project ledgers to Reminders, and completes them when they leave the ledger.</string>
+	<key>GitCommit</key>
+	<string>__COMMIT__</string>
+	<key>Developer</key>
+	<string>__DEVELOPER__</string>
+	<key>ProjectWebsite</key>
+	<string>__WEBSITE__</string>
+</dict>
+</plist>

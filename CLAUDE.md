@@ -1,19 +1,22 @@
 # CLAUDE.md
 
-ledgerdemain is a macOS command-line tool that scans `~/repos/*/ledger.md`, reads each ledger's `## Waiting on Ryan` section, and syncs it into one Reminders list (`ledgerdemain`) with EventKit. It runs on Ryan's Mac mini as a Homebrew service (`ledgerdemain watch`: FSEvents plus a 15-minute backstop), installed from `sheatsley/tap`. The repo lives on Ryan's Gitea; GitHub has a public copy of `main` and the tags. User docs are in `README.md`, the ledger format in `docs/format.md`, decisions in `docs/decisions.md`. Open work is in the Gitea issues; `ledger.md` only repeats the ones waiting on Ryan. A menu bar app that replaces the service from 0.2.0 is in an open pull request, not on `main`.
+ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that scans `~/repos/*/ledger.md`, reads each ledger's `## Waiting on Ryan` section, and syncs it into one Reminders list (`ledgerdemain`) with EventKit. It syncs at launch, on FSEvents and every 15 minutes, and runs on Ryan's Mac mini, installed as a cask from `sheatsley/tap`. The same executable is the `ledgerdemain` CLI (`status`, `show`, `sync`) when run from a terminal or with arguments; the cask links it. The structure, About window and release flow follow Ryan's Stagehand app (github.com/sheatsley/stagehand). The repo lives on Ryan's Gitea; GitHub has a public copy of `main` and the tags. User docs are in `README.md`, the ledger format in `docs/format.md`, decisions in `docs/decisions.md`. Open work is in the Gitea issues; `ledger.md` only repeats the ones waiting on Ryan.
 
 ## Layout
 
-- `Sources/LedgerKit/`: ledger parsing (`Ledger.swift`), the optional config file (`Config.swift`), scanning and reading ledgers (`Load.swift`), sync planning (`Sync.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
-- `Sources/ledgerdemain/`: the CLI (`main.swift`), the EventKit store (`RemindersStore.swift`) and the FSEvents watcher (`Watcher.swift`); the last two are macOS only. `Info.plist` is embedded in the binary for the Reminders permission prompt.
+- `Sources/LedgerKit/`: ledger parsing (`Ledger.swift`), the optional config file (`Config.swift`), scanning and reading ledgers (`Load.swift`), sync planning (`Sync.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
+- `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (loading and one sync, shared); the EventKit store (`RemindersStore.swift`) and the FSEvents watcher (`Watcher.swift`), macOS only.
+- `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About window, login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` and `AppIconArt.swift` are placeholders until Ryan picks an icon (style notes: Stagehand's icon).
+- `Resources/Info.plist`: the app's Info.plist template (Reminders usage strings, `LSUIElement`); `scripts/build.sh` fills it in. `Resources/AppIcon.png`, if present, becomes the app icon.
 - `Tests/LedgerKitTests/`: swift-testing unit tests for LedgerKit (the Command Line Tools ship swift-testing but not XCTest).
 - `docs/format.md`: the ledger format as the parser reads it. Ryan's ledger template is stricter (checkboxes only, ID required). Keep its examples generic.
 - `docs/decisions.md`: what was settled, by whom and when.
-- `packaging/homebrew/ledgerdemain.rb`: the formula template; `scripts/update-tap.sh` fills it in.
+- `packaging/homebrew/cask.rb`: the cask template; `scripts/update-tap.sh` fills it in.
+- `CHANGELOG.md`: Keep a Changelog, with an `## [Unreleased]` section at the top; release notes come from it.
 
 ## Toolchain
 
-- Swift tools 5.9, macOS 13+, Xcode Command Line Tools only (no Xcode). No third-party dependencies.
+- Swift tools 5.9, macOS 14+, Apple silicon, Xcode Command Line Tools only (no Xcode project). No third-party dependencies. Bundle ID `me.sheatsley.ledgerdemain`; ad-hoc signed (no Developer ID, not notarized).
 - Claude's VM is Debian 13 without EventKit. Swift there is Debian's `swiftlang` (6.0.3); if it's missing, `sudo apt-get install swiftlang`.
 
 ## Commands
@@ -23,7 +26,8 @@ ledgerdemain is a macOS command-line tool that scans `~/repos/*/ledger.md`, read
 
 ## Rules
 
-- EventKit and FSEvents code is not even compiled in the VM, and is not verified until it has run on the Mac; say so in PRs that touch `RemindersStore.swift`, `Watcher.swift` or the `watch` command.
+- The app, EventKit and FSEvents code is not even compiled in the VM, and is not verified until it has run on the Mac; say so in PRs that touch `App/`, `RemindersStore.swift`, `Watcher.swift` or `Engine.swift`'s sync.
+- Keep the app small: Time Machine-style menu items, an About window like About This Mac, a template menu bar icon. Ideas beyond that go to Ryan first.
 - Keep all parsing and sync decisions in LedgerKit, with tests, and keep `RemindersStore` a thin adapter.
 - Never touch a reminder whose URL isn't `ledgerdemain://item/...`. A ledger that can't be read or has no heading, or a repo that is excluded or gone, must complete nothing.
 - The repo is public: never commit the names of Ryan's other repos, private paths, or text from his private ledgers and templates (in tests, docs or examples). Public repos (gtok, homebrew-tap, stagehand) are fine.
@@ -36,11 +40,10 @@ ledgerdemain is a macOS command-line tool that scans `~/repos/*/ledger.md`, read
 
 Everything here runs on the Mac mini, in `~/repos/ledgerdemain`. Claude gives the exact command and works from the output.
 
-- Build: `scripts/build.sh` (release build plus ad-hoc signing with identifier `me.sheatsley.ledgerdemain`; prints the binary path last). The only check that the macOS code compiles.
-- Sync: `swift run ledgerdemain sync --dry-run`, then `sync` or `watch`. Needs Reminders access, which macOS gives to the terminal app; only Ryan can answer that prompt.
-- Try the menu bar app from its pull request's branch: the menu, the Reminders prompt, Open at Login and syncing can't be tested anywhere else.
-- The installed copy: `brew upgrade`, `brew services restart ledgerdemain`, and the log at `$(brew --prefix)/var/log/ledgerdemain.log`.
-- Release to the tap: merge a pull request that bumps `version` in `Sources/ledgerdemain/main.swift`, then `git tag -s vX.Y.Z -m "ledgerdemain X.Y.Z" && git push origin vX.Y.Z`. Gitea passes the tag on to GitHub within seconds. Then `scripts/update-tap.sh`: it verifies the tag and GitHub's tarball, fills in the formula, runs the tap's `make check`, shows the diff, then commits (signed) and pushes to the tap's `main` on confirmation. `TAP_DIR` overrides the tap checkout (default `~/repos/homebrew-tap`).
+- Build the app: `make build` (`scripts/build.sh`: release build, bundle, Info.plist, ad-hoc signing) gives `build/Ledgerdemain.app`; `make run` builds and launches it. The only check that the macOS code compiles. Logs: `tail -f ~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+- Sync from a terminal: `swift run ledgerdemain sync [--dry-run]`. Uses the terminal app's Reminders access; only Ryan can answer that prompt.
+- Try the app: the menu, its own Reminders prompt, Open at Login and syncing can't be tested anywhere else.
+- Release: Claude's pull request moves `[Unreleased]` in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`; once it's merged, `gtok github make release VERSION=X.Y.Z` (`gh` needs the GitHub token). It tests, builds, zips, makes a signed `vX.Y.Z` tag and pushes it to Gitea, waits until Gitea has passed it on to GitHub, publishes the GitHub release with the changelog section as notes, then runs `scripts/update-tap.sh X.Y.Z <zip sha256>`, which fills in the cask, removes the old formula, runs the tap's `make check`, shows the diff, and commits (signed) and pushes the tap's `main` on confirmation. `TAP_DIR` overrides the tap checkout (default `~/repos/homebrew-tap`). If the tap step fails, the GitHub release is already out: fix `packaging/homebrew/`, merge, and rerun the printed `update-tap.sh` command.
 
 ## Merging
 

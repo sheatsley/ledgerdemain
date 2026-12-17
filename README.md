@@ -1,48 +1,67 @@
-# ledgerdemain
+# Ledgerdemain
 
-A small macOS command-line tool that keeps the items waiting on you in your projects' `ledger.md` files in Reminders.
+A small macOS menu bar app that keeps the items waiting on you in your projects' `ledger.md` files in Reminders.
 
-ledgerdemain scans `~/repos/*/ledger.md` and reads each ledger's `## Waiting on Ryan` section (format: [docs/format.md](docs/format.md)). Every open item becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <item>`, so each repo's items sort together. When an item is checked off or removed from its ledger, its reminder is completed.
+Ledgerdemain scans `~/repos/*/ledger.md` and reads each ledger's `## Waiting on Ryan` section (format: [docs/format.md](docs/format.md)). Every open item becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <item>`, so each repo's items sort together. When an item is checked off or removed from its ledger, its reminder is completed.
 
 ## Install
 
-Apple silicon, macOS 13 or later.
+Apple silicon, macOS 14 or later.
 
 ```sh
-brew install sheatsley/tap/ledgerdemain
+brew install --cask sheatsley/tap/ledgerdemain
 ```
 
-To build from source instead (needs the Xcode Command Line Tools), run `scripts/build.sh` and copy the binary it prints to a folder on your `PATH`.
+In a Brewfile: `cask "sheatsley/tap/ledgerdemain"`. The cask installs `Ledgerdemain.app` and links the `ledgerdemain` command.
+
+Ledgerdemain isn't notarized, so macOS blocks it the first time it opens. Allow it under **System Settings > Privacy & Security > Open Anyway**.
+
+To build from source instead (needs the Xcode Command Line Tools), run `make build` and copy `build/Ledgerdemain.app` to `/Applications`.
+
+### Moving from the 0.1 formula
+
+Version 0.1 was a formula with a `brew services` service. Remove it before installing the cask, since both provide the `ledgerdemain` command:
+
+```sh
+brew services stop ledgerdemain
+brew uninstall --formula ledgerdemain
+brew install --cask sheatsley/tap/ledgerdemain
+```
+
+Existing reminders carry over: the app finds them by their links, as the service did. macOS may ask for Reminders access again, this time for the app.
 
 ## Set up
 
-1. Check what ledgerdemain finds. `status` lists each ledger with its open items or the reason it is skipped, such as a missing heading. `show` prints every item.
+1. Check what Ledgerdemain finds. `status` lists each ledger with its open items or the reason it is skipped, such as a missing heading. `show` prints every item.
 
    ```sh
    ledgerdemain status
    ledgerdemain show
    ```
 
-2. Preview the first sync, then start the background service:
+2. Preview the first sync, then open the app and allow access to Reminders when asked:
 
    ```sh
    ledgerdemain sync --dry-run
-   brew services start ledgerdemain
+   open -a Ledgerdemain
    ```
 
-   The first sync asks for access to Reminders. If no prompt appears, allow `ledgerdemain` in **System Settings > Privacy & Security > Reminders**. The service log is at `$(brew --prefix)/var/log/ledgerdemain.log`.
+   If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security > Reminders**.
 
-The service runs `ledgerdemain watch`. It syncs when it starts, within a few seconds of a ledger changing on disk, and every 15 minutes.
+3. Turn on **Open at Login** in its menu.
 
-## Usage
+The app syncs when it opens, within a few seconds of a ledger changing on disk, and every 15 minutes. Its menu shows how many items are waiting, when it last synced and any skipped ledgers, with **Sync Now** and **Open Reminders**. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+
+## Command line
 
 ```
 ledgerdemain status          # version, settings, Reminders access, last sync, ledgers found
 ledgerdemain show            # every open item and any warnings
 ledgerdemain sync            # update Reminders to match the ledgers
 ledgerdemain sync --dry-run  # print what sync would change
-ledgerdemain watch           # sync on start, on ledger changes and every 15 minutes
 ```
+
+Run from a terminal, `sync` uses the terminal app's Reminders access, not the app's.
 
 ## Settings
 
@@ -54,7 +73,7 @@ exclude = ["sandbox"]        # repo folders to skip
 list = "ledgerdemain"        # the Reminders list
 ```
 
-`--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file. `watch` reads `roots` when it starts, so run `brew services restart ledgerdemain` after changing them.
+`--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file (the app reads only the default path). The app reads `roots` when it opens, so quit and reopen it after changing them.
 
 ## How it syncs
 

@@ -3,8 +3,8 @@
 # Copy to ~/.config/ledgerdemain/config.toml and change what you need.
 
 # Folders whose subfolders are scanned for ledger.md. "~" is your home
-# folder; a relative path is taken from this file's folder. `watch` reads
-# this at start, so restart the service after changing it.
+# folder; a relative path is taken from this file's folder. The menu bar
+# app reads this when it opens, so quit and reopen it after changing it.
 roots = ["~/repos"]
 
 # Repo folder names to skip.
