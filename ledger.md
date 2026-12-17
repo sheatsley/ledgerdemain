@@ -1,41 +1,24 @@
 # Ledger
 
-Open work and decisions for this repo. Kept in sync with the Reminders project ledger. Updated 2026-12-11.
+Open work is in the [issues](https://gitea.lan:3000/sheatsley/ledgerdemain/issues) on Ryan's Gitea, and decisions are in [docs/decisions.md](docs/decisions.md). This file only repeats the open `waiting-on-ryan` issues, because ledgerdemain itself reads nothing else yet (format: [docs/format.md](docs/format.md)). It goes once ledgerdemain reads issues. Next ID: L-6.
 
 ## Waiting on Ryan
 
-None.
+### Do
+- [ ] L-2 Build and try the menu bar app on the mini
+  https://gitea.lan:3000/sheatsley/ledgerdemain/issues/2
+  The issue has the commands. Stop the old service first, so two syncers don't run at once.
+- [ ] L-3 Release 0.2.0 as a cask and move the mini over
+  https://gitea.lan:3000/sheatsley/ledgerdemain/issues/3
+  After L-2. The issue has the steps, with the Brewfile change.
 
-## Open TODOs
-
-- None.
-
-## In progress
-
-- None.
-
-## Undecided (don't build unasked)
-
-- Read each repo's `origin/main:ledger.md` after a `git fetch`, so reminders don't wait for a local pull. Needs git credentials that work in the background.
-- A menu bar app in place of, or alongside, `ledgerdemain status`.
-- Real Reminders sections through Apple's private ReminderKit framework (rejected for now: can break with any macOS update).
-
-## Done
-
-- 2026-12-11: the tap lists ledgerdemain in its README and CLAUDE.md (homebrew-tap PR #6).
-- 2026-12-11: v0.1.0 released to `sheatsley/tap`, installed on the mini and running under `brew services`; the first sync created 42 reminders from 15 ledgers with Reminders access granted to the service.
-- 2026-12-11: first Mac run: clean build, 28 tests pass, `sync --dry-run` from Terminal planned 43 reminders across 15 ledgers (PR #2 and this PR).
-- 2026-12-11: first version: scanner, parser, sync, `status`/`show`/`sync`/`watch`, formula template (PR #1).
-
-## Decisions
-
-- Swift CLI on EventKit, no third-party dependencies, installed from `sheatsley/tap` with real tagged releases (`brew upgrade`, no reinstalls while testing). (Ryan, 2026-12-11)
-- Ledgers are found by scanning `~/repos/*/ledger.md`; an optional local config (`~/.config/ledgerdemain/config.toml`) changes the roots, excludes repos or renames the list. Repo names never go in this public repo. (Ryan, 2026-12-11)
-- One Reminders list, `ledgerdemain`, with reminders titled `<repo>: <item>`. EventKit can't put reminders in sections, and the private ReminderKit route is fragile. (Ryan, 2026-12-11)
-- Sync trigger: `ledgerdemain watch` (FSEvents on the scan roots plus a full sync every 15 minutes) under `brew services`, not polling only. (Ryan, 2026-12-11)
-- A CLI (`status`, `show`, `sync`, `watch`) rather than a GUI. (Ryan, 2026-12-11)
-- Only items under `## Waiting on Ryan` are synced, per the approved format in `docs/format.md`. (Ryan, 2026-12-11)
-- Reminders are matched by their URL `ledgerdemain://item/<repo>/<ID or title hash>`; nothing else in Reminders is touched. A reminder completed by hand stays completed. A skipped, excluded or missing ledger completes nothing. (Claude, 2026-12-11)
-- Items must follow the format exactly: notes on an indented line under the title, IDs with a hyphen as the format requires (`D-1`, not `D1`). Ledgers that put notes on the title line get fixed in their own repos; ledgerdemain does not truncate titles. (Ryan, 2026-12-11)
-- Reminders access comes from the parent app when run from a terminal (Terminal) or Claude Code (refused); under `brew services` the binary should ask for itself (not yet verified). (Claude, 2026-12-11)
-- MIT license, like gtok. (Claude, 2026-12-11)
+### Decide
+- [ ] L-1 Pick the menu bar icon and app icon
+  https://gitea.lan:3000/sheatsley/ledgerdemain/issues/1
+  Recommended: A, a ledger page with a green checkmark.
+- [ ] L-4 Should ledgerdemain read issues instead of ledger.md?
+  https://gitea.lan:3000/sheatsley/ledgerdemain/issues/4
+  Recommended: yes, after 0.2.0. It needs a read-only Gitea token on the mini, for the app itself.
+- [ ] L-5 Extras for the menu: item count, items per repository
+  https://gitea.lan:3000/sheatsley/ledgerdemain/issues/5
+  Recommended: decide after using 0.2.0 for a while.
