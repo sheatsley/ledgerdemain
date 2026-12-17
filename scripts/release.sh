@@ -41,7 +41,7 @@ NOTES="$(awk -v v="$VERSION" '
 [ -n "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ] || die "add a '## [$VERSION]' section to CHANGELOG.md first"
 
 # Tests, then build and zip the app (ditto keeps the bundle's metadata intact)
-swift test
+scripts/test.sh
 LEDGERDEMAIN_VERSION="$VERSION" scripts/build.sh
 ZIP="build/$NAME-$VERSION.zip"
 rm -f "$ZIP"

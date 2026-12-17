@@ -12,7 +12,7 @@ run: build ## Build, quit any running copy, and launch
 	@open build/Ledgerdemain.app
 
 test: ## Run the unit tests
-	@swift test
+	@scripts/test.sh
 
 clean: ## Remove build products
 	@rm -rf .build build

@@ -21,7 +21,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that scans `~/repos/*/
 
 ## Commands
 
-- Test: `swift test`. Works in the VM and on the Mac.
+- Test: `make test` (`scripts/test.sh`: `swift test`, plus the path of the test macros that Swift 6.4 needs on a Mac with only the Command Line Tools). Works in the VM and on the Mac.
 - Check ledgers: `swift run ledgerdemain status` and `show` (add `--config <file>` with `roots = [...]` to scan test folders). Work in the VM too, where they read the VM's clones.
 
 ## Rules
