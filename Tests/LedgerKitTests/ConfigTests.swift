@@ -3,25 +3,27 @@ import Testing
 @testable import LedgerKit
 
 struct ConfigTests {
-    func parse(_ text: String) throws -> Config {
-        try Config.parse(text, baseDirectory: "/cfg", home: "/Users/r")
-    }
+    func parse(_ text: String) throws -> Config { try Config.parse(text) }
 
     @Test func defaults() throws {
-        let expected = Config(roots: ["/Users/r/repos"], exclude: [], list: "ledgerdemain")
+        let expected = Config(server: nil, exclude: [], list: "ledgerdemain")
         #expect(try parse("") == expected)
         #expect(try parse("# only a comment\n\n") == expected)
-        #expect(Config.defaults(home: "/Users/r") == expected)
     }
 
     @Test func allKeys() throws {
         let config = try parse("""
-        roots = ["~/repos", 'work', "/srv/a#b"]  # scan these
-        exclude = ["scratch", "old \\"one\\""]
+        server = "https://Gitea.example.com:3000/"  # the server
+        label = "needs #me"
+        exclude = ["scratch", 'me/a#b', "old \\"one\\""]
         list = "Waiting # on me"
         """)
-        #expect(config == Config(roots: ["/Users/r/repos", "/cfg/work", "/srv/a#b"],
-                                      exclude: ["scratch", "old \"one\""], list: "Waiting # on me"))
+        #expect(config == Config(server: "https://gitea.example.com:3000", label: "needs #me",
+                                 exclude: ["scratch", "me/a#b", "old \"one\""], list: "Waiting # on me"))
+    }
+
+    @Test func rootsExplainsTheChange() {
+        #expect { try parse("roots = [\"~/repos\"]") } throws: { "\($0)".contains("no longer used") }
     }
 
     @Test func emptyExclude() throws {
@@ -31,11 +33,16 @@ struct ConfigTests {
     @Test func errors() {
         let bad = [
             "[ledger]",                    // tables
-            "roots = \"~/repos\"",         // not a list
-            "roots = []",                  // empty roots
-            "roots = [~/repos]",           // unquoted
-            "roots = [\"a\" \"b\"]",       // missing comma
-            "roots = [\"a\"",              // unterminated list
+            "server = \"http://g.example\"", // not https
+            "label = \"\"",                // empty
+            "label = \"a,b\"",             // two labels
+            "server = \"gitea.example\"",  // no scheme
+            "server = \"https://\"",       // no host
+            "server = \"https://a:b@g\"",  // credentials
+            "exclude = \"a\"",             // not a list
+            "exclude = [a]",               // unquoted
+            "exclude = [\"a\" \"b\"]",     // missing comma
+            "exclude = [\"a\"",            // unterminated list
             "exclude = [\"a]",             // unterminated string
             "list = \"\"",                 // empty list name
             "list = x",                    // unquoted
@@ -51,8 +58,8 @@ struct ConfigTests {
 
     @Test func loadMissingFile() throws {
         let path = "/nonexistent/ledgerdemain/config.toml"
-        #expect(try Config.load(path: path, home: "/h") == Config.defaults(home: "/h"))
-        #expect(throws: (any Error).self) { try Config.load(path: path, required: true, home: "/h") }
+        #expect(try Config.load(path: path) == Config())
+        #expect(throws: (any Error).self) { try Config.load(path: path, required: true) }
     }
 
     @Test func defaultPaths() {

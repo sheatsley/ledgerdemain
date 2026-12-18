@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- `ledgerdemain token` checks a Gitea token and stores it in the keychain.
+- A reminder comes back when its issue is reopened or labeled again.
+
+### Changed
+
+- Ledgerdemain now reads the open issues with a chosen label from a Gitea
+  server instead of `ledger.md` files. It needs the new `server` and `label`
+  settings and a read-only token (see the README).
+- Each reminder links to its issue. The first sync completes the reminders made
+  from ledgers and creates new ones from the issues.
+- Syncs every 5 minutes instead of every 15.
+
+### Removed
+
+- Reading `ledger.md` files, and the `roots` setting.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added
@@ -33,6 +53,7 @@ All notable changes to this project are documented here. The format follows
 - First release: `status`, `show`, `sync` and `watch`, installed from
   `sheatsley/tap` as a formula with a `brew services` service.
 
-[Unreleased]: https://github.com/sheatsley/ledgerdemain/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/sheatsley/ledgerdemain/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/sheatsley/ledgerdemain/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/sheatsley/ledgerdemain/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sheatsley/ledgerdemain/releases/tag/v0.1.0

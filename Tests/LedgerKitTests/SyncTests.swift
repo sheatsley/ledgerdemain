@@ -3,119 +3,89 @@ import Testing
 @testable import LedgerKit
 
 struct SyncTests {
-
-    @Test func keys() {
-        #expect(itemKey(project: "gtok", item: LedgerItem(id: "O-25", title: "x")) == "gtok/O-25")
-        let hashed = itemKey(project: "gtok", item: LedgerItem(title: "Pick a logo"))
-        #expect(hashed.hasPrefix("gtok/#"))
-        #expect(hashed.count == "gtok/#".count + 16)
-        // Stable across runs and platforms
-        #expect(fnv1a64("") == "cbf29ce484222325")
-        #expect(fnv1a64("a") == "af63dc4c8601ec8c")
-        #expect(project(ofKey: hashed) == "gtok")
+    func issue(_ number: Int, _ title: String = "T", labels: [String] = ["waiting-on-me"]) -> GiteaIssue {
+        GiteaIssue(ref: ref(number), title: title, url: "https://g.example/me/gtok/issues/\(number)", labels: labels)
     }
 
-    @Test func notesCarryKindAsHashtag() {
-        #expect(reminderNotes(for: LedgerItem(title: "t", notes: "n", kind: "Check")) == "n\n\n#Check")
-        #expect(reminderNotes(for: LedgerItem(title: "t", kind: "Needs Merge")) == "#NeedsMerge")
-        #expect(reminderNotes(for: LedgerItem(title: "t", notes: "n")) == "n")
+    func ref(_ number: Int, repo: String = "gtok") -> IssueRef { IssueRef(server: "g.example", owner: "me", repo: repo, number: number) }
+
+    func want(_ number: Int, _ title: String = "T") -> DesiredReminder { DesiredReminder(issue(number, title), label: "waiting-on-me", list: "L") }
+
+    func have(_ handle: String, _ number: Int, _ title: String = "T", done: Bool = false, ended: Bool = false) -> ExistingReminder {
+        let want = want(number, title)
+        let notes = want.notes + (ended ? "\n\n" + ExistingReminder.endedMark : "")
+        return ExistingReminder(handle: handle, key: want.key, title: want.title, notes: notes, isCompleted: done)
     }
 
-    @Test func desiredSkipsDoneAndDuplicates() {
-        let ledger = Ledger.parse("## Waiting on Ryan\n- [x] Done\n- [ ] Same\n- [ ] Same\n- [ ] O-1 Other\n")
-        let (reminders, warnings) = desiredReminders(for: ledger, project: "gtok", list: "ledgerdemain")
-        #expect(reminders.map(\.title) == ["gtok: Same", "gtok: Other"])
-        #expect(reminders[1].key == "gtok/O-1")
-        #expect(reminders[1].list == "ledgerdemain")
-        #expect(warnings.count == 1)
+    func complete(_ reminder: ExistingReminder) -> SyncAction {
+        .complete(handle: reminder.handle, key: reminder.key, title: reminder.title, notes: reminder.endedNotes)
     }
 
-    func want(_ key: String, _ title: String, notes: String = "") -> DesiredReminder {
-        DesiredReminder(key: key, list: "gtok", title: title, notes: notes)
-    }
-
-    func have(_ handle: String, _ key: String, _ title: String, notes: String = "", done: Bool = false) -> ExistingReminder {
-        ExistingReminder(handle: handle, key: key, title: title, notes: notes, isCompleted: done)
+    @Test func reminderForIssue() {
+        #expect(DesiredReminder(issue(3, "Pick `a` logo"), label: "waiting-on-me", list: "L")
+            == DesiredReminder(key: "g.example/me/gtok/3", list: "L", title: "gtok: Pick `a` logo", notes: "https://g.example/me/gtok/issues/3"))
+        let tagged = DesiredReminder(issue(3, labels: ["waiting-on-me", "needs merge", "decide"]), label: "waiting-on-me", list: "L")
+        #expect(tagged.notes == "https://g.example/me/gtok/issues/3\n\n#decide #needsmerge")
     }
 
     @Test func plan() {
-        let desired = [
-            want("gtok/O-1", "New"),
-            want("gtok/O-2", "Same"),
-            want("gtok/O-3", "Reworded", notes: "n"),
-            want("gtok/O-4", "Completed in Reminders"),
-        ]
         let existing = [
-            have("h2", "gtok/O-2", "Same"),
-            have("h3", "gtok/O-3", "Original"),
-            have("h4", "gtok/O-4", "Completed in Reminders", done: true),
-            have("h5", "gtok/O-5", "Left the ledger"),
-            have("h6", "gtok/O-6", "Left and already done", done: true),
-            have("h7", "other/O-1", "Project not synced this run"),
+            have("h2", 2),
+            have("h3", 3, "Original"),
+            have("h4", 4, done: true),
+            have("h5", 5),
+            have("h6", 6, done: true),
+            have("h7", 7, done: true, ended: true),
+            have("h8", 8),
+            have("h9", 9, done: true, ended: true),
         ]
-        let actions = planSync(desired: desired, existing: existing, syncedProjects: ["gtok"])
+        let actions = planSync(desired: [want(1), want(2), want(3, "Reworded"), want(4), want(9, "Back")], existing: existing,
+                               ended: [ref(5), ref(6)])
         #expect(actions == [
-            .create(want("gtok/O-1", "New")),
-            .update(handle: "h3", want("gtok/O-3", "Reworded", notes: "n")),
-            .complete(handle: "h5", key: "gtok/O-5", title: "Left the ledger"),
+            .create(want(1)),
+            .update(handle: "h3", want(3, "Reworded")),
+            .reopen(handle: "h9", want(9, "Back")),
+            complete(existing[3]),
+            complete(existing[4]),  // completed by hand first; now it is marked
         ])
+    }
+
+    @Test func endedIssueThatComesBackIsReopened() {
+        var reminder = have("h1", 1)
+        guard case .complete(_, _, _, let notes)? = planSync(desired: [], existing: [reminder], ended: [ref(1)]).first else {
+            #expect(Bool(false), "expected a complete action"); return
+        }
+        reminder.isCompleted = true
+        reminder.notes = notes
+        #expect(planSync(desired: [], existing: [reminder], ended: [ref(1)]) == [])
+        #expect(planSync(desired: [want(1)], existing: [reminder], ended: []) == [.reopen(handle: "h1", want(1))])
     }
 
     @Test func planIsIdempotent() {
-        let desired = [want("gtok/O-1", "A", notes: "x"), want("gtok/#0123456789abcdef", "B")]
-        let existing = desired.enumerated().map { i, d in have("h\(i)", d.key, d.title, notes: d.notes) }
-        #expect(planSync(desired: desired, existing: existing, syncedProjects: ["gtok"]) == [])
+        #expect(planSync(desired: [want(1), want(2)], existing: [have("h1", 1), have("h2", 2)], ended: []) == [])
     }
 
-    @Test func skippedLedgerCompletesNothing() {
-        let existing = [have("h1", "gtok/O-1", "A")]
-        #expect(planSync(desired: [], existing: existing, syncedProjects: []) == [])
-        #expect(planSync(desired: [], existing: existing, syncedProjects: ["gtok"]) == [.complete(handle: "h1", key: "gtok/O-1", title: "A")])
+    @Test func unconfirmedIssuesCompleteNothing() {
+        #expect(planSync(desired: [], existing: [have("h1", 1)], ended: []) == [])
     }
 
-    @Test func scanAndLoad() throws {
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let other = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        defer { try? fm.removeItem(atPath: root); try? fm.removeItem(atPath: other) }
-        func write(_ path: String, _ text: String) throws {
-            try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-            try text.write(toFile: path, atomically: true, encoding: .utf8)
+    @Test func lookUps() {
+        let other = ExistingReminder(handle: "h6", key: "g.example/me/skipped/1", title: "", notes: "", isCompleted: false)
+        let ledger = ExistingReminder(handle: "h7", key: "gtok/O-1", title: "", notes: "", isCompleted: false)
+        let existing = [have("h1", 1), have("h2", 2), have("h2b", 2), have("h3", 3, done: true),
+                        have("h4", 4, done: true, ended: true), have("h5", 5, ended: true), other, ledger]
+        for exclude in [["skipped"], ["me/skipped"]] {
+            #expect(issuesToLookUp(on: "g.example", waiting: [issue(1)], existing: existing, exclude: exclude) == [ref(2), ref(3), ref(5)])
         }
-        try write(root + "/good/ledger.md", "## Waiting on Ryan\n- [ ] O-1 A\n")
-        try write(root + "/headless/ledger.md", "# Ledger\n")
-        try write(root + "/skipme/ledger.md", "## Waiting on Ryan\n- [ ] B\n")
-        try write(root + "/.hidden/ledger.md", "## Waiting on Ryan\n- [ ] C\n")
-        try write(root + "/noledger/README.md", "hi\n")
-        try write(root + "/deep/sub/ledger.md", "## Waiting on Ryan\n- [ ] D\n")
-        try write(root + "/ledger.md", "## Waiting on Ryan\n- [ ] E\n")
-        try write(other + "/good/ledger.md", "## Waiting on Ryan\n- [ ] F\n")
-
-        let config = Config(roots: [root, other, root + "/missing"], exclude: ["skipme"])
-        let scan = scanLedgers(config)
-        #expect(scan.sources == [
-            LedgerSource(path: root + "/good/ledger.md", name: "good"),
-            LedgerSource(path: root + "/headless/ledger.md", name: "headless"),
-        ])
-        #expect(scan.warnings.count == 2, "\(scan.warnings)")  // same name in other, missing root
-
-        let good = loadLedger(scan.sources[0], list: "L")
-        #expect(good.isSynced)
-        #expect(good.reminders == [DesiredReminder(key: "good/O-1", list: "L", title: "good: A", notes: "")])
-        #expect(!(loadLedger(scan.sources[1], list: "L").isSynced))
-
-        let missing = loadLedger(LedgerSource(path: root + "/nope/ledger.md", name: "nope"), list: "L")
-        #expect(!(missing.isSynced))
-        #expect(missing.ledger == nil)
-        #expect(missing.warnings.count == 1)
+        #expect(issuesToLookUp(on: "other.example", waiting: [], existing: existing, exclude: []) == [])
+        #expect(issuesToLookUp(on: "g.example", waiting: [issue(1)], existing: existing, exclude: ["you/skipped"]).contains(ref(1, repo: "skipped")))
     }
 
-    @Test func syncRecordRoundTrip() throws {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path + "/state/last-sync.json"
-        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
-        #expect(SyncRecord.load(path: path) == nil)
-        let record = SyncRecord(date: Date(timeIntervalSince1970: 1_800_000_000), error: nil, changes: 3, ledgers: 7)
-        try record.save(path: path)
-        #expect(SyncRecord.load(path: path) == record)
+    @Test func ledgerRemindersAreCompletedOnce() {
+        let open = ExistingReminder(handle: "h1", key: "gtok/O-1", title: "gtok: A", notes: "n", isCompleted: false)
+        let done = ExistingReminder(handle: "h2", key: "gtok/#0123456789abcdef", title: "gtok: B", notes: "", isCompleted: true)
+        #expect(planSync(desired: [want(1)], existing: [open, done], ended: []) == [.create(want(1)), complete(open)])
+        // Nothing found at all is no reason to clear the list
+        #expect(planSync(desired: [], existing: [open, done], ended: []) == [])
     }
 }

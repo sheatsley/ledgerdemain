@@ -1,8 +1,8 @@
 # Ledgerdemain
 
-A small macOS menu bar app that keeps the items waiting on you in your projects' `ledger.md` files in Reminders.
+A small macOS menu bar app that keeps the Gitea issues waiting on you in Reminders.
 
-Ledgerdemain scans `~/repos/*/ledger.md` and reads each ledger's `## Waiting on Ryan` section (format: [docs/format.md](docs/format.md)). Every open item becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <item>`, so each repo's items sort together. When an item is checked off or removed from its ledger, its reminder is completed.
+Ledgerdemain asks your Gitea server for the open issues with a label you choose, such as `waiting-on-me`, in every repo you can see. Each becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <issue title>`, with a link to the issue in its notes. When the issue is closed or loses the label, its reminder is completed.
 
 ## Install
 
@@ -18,46 +18,48 @@ Ledgerdemain isn't notarized, so macOS blocks it the first time it opens. Allow 
 
 To build from source instead (needs the Xcode Command Line Tools), run `make build` and copy `build/Ledgerdemain.app` to `/Applications`.
 
-### Moving from the 0.1 formula
-
-Version 0.1 was a formula with a `brew services` service. Remove it before installing the cask, since both provide the `ledgerdemain` command:
-
-```sh
-brew services stop ledgerdemain
-brew uninstall --formula ledgerdemain
-brew install --cask sheatsley/tap/ledgerdemain
-```
-
-Existing reminders carry over: the app finds them by their links, as the service did. macOS may ask for Reminders access again, this time for the app.
-
 ## Set up
 
-1. Check what Ledgerdemain finds. `status` lists each ledger with its open items or the reason it is skipped, such as a missing heading. `show` prints every item.
+1. Copy [config.example.toml](config.example.toml) to `~/.config/ledgerdemain/config.toml` and set `server` to your Gitea server's address and `label` to the label that marks an issue as waiting on you. Your Mac must trust the server's certificate.
+
+2. In Gitea, under **Settings > Applications**, generate a token for all repositories (public, private and limited) with one permission, **issue: Read**. Store it in the keychain; it is checked first:
 
    ```sh
-   ledgerdemain status
-   ledgerdemain show
+   ledgerdemain token
    ```
 
-2. Preview the first sync, then open the app and allow access to Reminders when asked:
+3. See what Ledgerdemain finds, and preview the first sync:
 
    ```sh
+   ledgerdemain show
    ledgerdemain sync --dry-run
+   ```
+
+4. Open the app, and allow access to Reminders and to the local network when asked:
+
+   ```sh
    open -a Ledgerdemain
    ```
 
-   If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security > Reminders**.
+   If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security**, under **Reminders** and **Local Network**.
 
-3. Turn on **Open at Login** in its menu.
+5. Turn on **Open at Login** in its menu.
 
-The app syncs when it opens, within a few seconds of a ledger changing on disk, and every 15 minutes. Its menu shows how many items are waiting, when it last synced and any skipped ledgers, with **Sync Now** and **Open Reminders**. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+The app syncs when it opens and every 5 minutes. Its menu shows how many issues are waiting and when it last synced, with **Sync Now** and **Open Reminders**. If a sync fails, hold the pointer over **Sync failed** for the reason. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+
+After an update, macOS asks whether Ledgerdemain may use its token, because each version counts as a new app without a Developer ID signature. Choose **Always Allow**. If you choose **Deny**, the app doesn't ask again until you choose **Sync Now** or reopen it.
+
+### Moving from 0.2
+
+Versions before 0.3 read `ledger.md` files in your repos. Replace `roots` in the config file with `server` and `label`, and store a token. The first sync completes the reminders made from ledgers and creates new ones from the issues, including for issues whose old reminder you had already completed.
 
 ## Command line
 
 ```
-ledgerdemain status          # version, settings, Reminders access, last sync, ledgers found
-ledgerdemain show            # every open item and any warnings
-ledgerdemain sync            # update Reminders to match the ledgers
+ledgerdemain token           # check a Gitea token and store it in the keychain
+ledgerdemain status          # version, settings, Reminders access, last sync, issues per repo
+ledgerdemain show            # every waiting issue
+ledgerdemain sync            # update Reminders to match the issues
 ledgerdemain sync --dry-run  # print what sync would change
 ```
 
@@ -65,24 +67,28 @@ Run from a terminal, `sync` uses the terminal app's Reminders access, not the ap
 
 ## Settings
 
-Settings are optional. To change them, copy [config.example.toml](config.example.toml) to `~/.config/ledgerdemain/config.toml`:
+`~/.config/ledgerdemain/config.toml`:
 
 ```toml
-roots = ["~/repos"]          # folders whose subfolders are scanned for ledger.md
-exclude = ["sandbox"]        # repo folders to skip
-list = "ledgerdemain"        # the Reminders list
+server = "https://gitea.example.com"  # your Gitea server (required)
+label = "waiting-on-me"               # sync open issues with this label (required)
+exclude = ["sandbox"]                 # repos to skip, as "repo" or "owner/repo"
+list = "ledgerdemain"                 # the Reminders list
 ```
 
-`--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file (the app reads only the default path). The app reads `roots` when it opens, so quit and reopen it after changing them.
+`--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file (the app reads only the default path). Changes apply at the next sync.
 
 ## How it syncs
 
-- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<repo>/<id>`. Other reminders are never touched, and moving a reminder to another list is fine.
-- An item with an ID such as `O-25` keeps its reminder when its title is reworded. An item without one is identified by its title, so rewording it completes the old reminder and creates a new one.
-- A `### Check`-style sub-heading is added to the reminder's notes as a hashtag (`#Check`). Other apps can't set Reminders' own tags or sections.
-- Completing a reminder yourself is respected: it stays completed while the item is still open in the ledger.
-- A ledger that can't be read or has no `## Waiting on Ryan` heading is skipped, and its reminders are left as they are. So are the reminders of a repo that is excluded or no longer found.
-- ledgerdemain reads the files on disk, so changes made elsewhere appear after you pull them.
+- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`. Other reminders are never touched, and moving a reminder to another list is fine.
+- The issue's other labels are added to the reminder's notes as hashtags (`#decide`). Other apps can't set Reminders' own tags or sections.
+- Completing a reminder yourself is respected: it stays completed while the issue is still waiting. It doesn't close the issue; Ledgerdemain only reads from Gitea.
+- When an issue stops waiting, its reminder's notes get the line "No longer waiting on you." If the issue is reopened or labeled again, the reminder comes back.
+- A reminder is completed only after Ledgerdemain has looked at that issue and found it closed, unlabeled or moved. If the server can't be reached, the token is refused, or an issue or repo can't be found, reminders are left as they are. So are those of excluded repos and of another server, if you change `server`. Changing `label` completes the reminders of issues without the new one.
+
+## Uninstall
+
+`brew uninstall --cask --zap ledgerdemain` also removes the settings and logs. The token stays in the keychain; remove it with `security delete-generic-password -s me.sheatsley.ledgerdemain`, and delete it in Gitea.
 
 ## License
 

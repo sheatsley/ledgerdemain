@@ -1,12 +1,12 @@
 #if canImport(AppKit)
 // The menu bar app: owns the menu bar item, its menu, the About window, and
-// the background syncing that `ledgerdemain watch` used to do.
+// the background syncing.
 import AppKit
 import LedgerKit
 import SwiftUI
 
-/// Syncs at launch, whenever a ledger changes on disk, and every 15 minutes,
-/// and rebuilds the menu each time it opens so its status lines are current.
+/// Syncs at launch and every 5 minutes, and rebuilds the menu each time it
+/// opens from the last sync's record.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let menu = NSMenu()
@@ -15,7 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let paths = Paths()
     /// Every sync runs on this one queue, so syncs never overlap.
     private let queue = DispatchQueue(label: "ledgerdemain.sync")
-    private var watcher: LedgerWatcher?
+    /// Used on `queue` only.
+    private let tokens = TokenStore()
+    /// The last sync's warnings, so the log gets each one once. `queue` only.
+    private var lastWarnings: [String] = []
     private var timer: DispatchSourceTimer?
     /// Syncs started but not finished. Main thread only.
     private var syncsRunning = 0
@@ -31,23 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
 
-        // Watch the scan roots read at launch; changing roots needs a relaunch
-        let roots: [String]
-        do {
-            roots = try Config.load(path: paths.config).roots
-        } catch {
-            Log.write("config", "\(error); watching the default roots")
-            roots = Config.defaults().roots
-        }
-        watcher = LedgerWatcher(roots: roots, queue: queue) { [weak self] in
-            Log.write("watch", "A ledger changed")
-            self?.sync()
-        }
-        Log.write("watch", "Watching \(roots.joined(separator: ", "))")
-
-        // Full sync every 15 minutes as a backstop
+        // Gitea can't tell the app about changes, so ask it every 5 minutes
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 900, repeating: 900, leeway: .seconds(30))
+        timer.schedule(deadline: .now() + 300, repeating: 300, leeway: .seconds(15))
         timer.setEventHandler { [weak self] in self?.sync() }
         timer.resume()
         self.timer = timer
@@ -56,17 +45,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sync()
     }
 
-    /// Queues a sync. Safe to call from any thread.
-    private func sync() {
+    /// Queues a sync. `retryToken` reads the keychain again even after a
+    /// refusal. Safe to call from any thread.
+    private func sync(retryToken: Bool = false) {
         DispatchQueue.main.async { self.syncsRunning += 1 }
-        queue.async { [paths] in
-            let record = runSync(paths, dryRun: false,
+        queue.async { [self] in
+            if retryToken { tokens.forget() }
+            var warnings: [String] = []
+            let record = runSync(paths, tokens: tokens, dryRun: false,
                                  say: { Log.write("sync", $0) },
-                                 warn: { Log.write("warning", $0) })
+                                 warn: { warnings.append($0) })
+            for warning in warnings where !lastWarnings.contains(warning) { Log.write("warning", warning) }
+            lastWarnings = warnings
             if let error = record.error {
                 Log.write("sync", "Failed: \(error)")
             } else {
-                Log.write("sync", "\(plural(record.changes, "change")), \(plural(record.ledgers, "ledger"))")
+                Log.write("sync", "\(plural(record.changes, "change")); \(record.outcome)")
             }
             DispatchQueue.main.async { self.syncsRunning -= 1 }
         }
@@ -74,25 +68,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Menu
 
-    /// Called just before the menu opens. Rebuilds every item from the
-    /// ledgers on disk and the last sync's record.
+    /// Called just before the menu opens. Rebuilds every item from the last
+    /// sync's record.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
         // Status lines: what's waiting, then the last sync
-        do {
-            let (_, _, loaded) = try loadAll(paths)
-            let summary = Summary(loaded)
-            addStatusLine(summary.headline)
-            let skipped = loaded.filter { !$0.isSynced }
-            if !skipped.isEmpty {
-                addStatusLine("\(plural(skipped.count, "ledger")) skipped",
-                              toolTip: skipped.map { "\($0.source.name): \($0.warnings.first ?? "skipped")" }.joined(separator: "\n"))
-            }
-        } catch {
-            addStatusLine("Settings file has an error", toolTip: "\(error)")
-        }
-        let lastSync = lastSyncLine()
+        let last = SyncRecord.load(path: paths.state)
+        if let summary = last?.summary { addStatusLine(summary.headline) }
+        let lastSync = lastSyncLine(last)
         addStatusLine(lastSync.text, toolTip: lastSync.toolTip)
         if RemindersStore.isDenied {
             addStatusLine("No access to Reminders")
@@ -116,12 +100,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// "Syncing…", "Last sync: Today, 9:41 AM", or a failure with its reason
     /// in the tooltip.
-    private func lastSyncLine() -> (text: String, toolTip: String?) {
+    private func lastSyncLine(_ last: SyncRecord?) -> (text: String, toolTip: String?) {
         if syncsRunning > 0 { return ("Syncing…", nil) }
-        guard let last = SyncRecord.load(path: paths.state) else { return ("Not synced yet", nil) }
+        guard let last else { return ("Not synced yet", nil) }
         let when = menuTimestamp(last.date)
         if let error = last.error { return ("Sync failed: \(when)", error) }
-        return ("Last sync: \(when)", "\(plural(last.changes, "change")), \(plural(last.ledgers, "ledger"))")
+        return ("Last sync: \(when)", plural(last.changes, "change"))
     }
 
     /// Formats a date like Time Machine's menu: "Today, 9:41 AM".
@@ -155,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func syncClicked() {
         Log.write("menu", "Sync Now clicked")
-        sync()
+        sync(retryToken: true)
     }
 
     @objc private func openReminders() {

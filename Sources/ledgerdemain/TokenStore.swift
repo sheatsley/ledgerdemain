@@ -1,0 +1,87 @@
+// The Gitea token: kept in the login keychain, and cached while the app runs.
+import Foundation
+import LedgerKit
+#if canImport(Security)
+import Security
+#endif
+
+enum TokenError: DescribedError {
+    case notStored(server: String)
+    case keychain(String)
+
+    var description: String {
+        switch self {
+        case .notStored(let server):
+            #if canImport(Security)
+            return "no token stored for \(server). Store one with: ledgerdemain token"
+            #else
+            return "no token for \(server). Set LEDGERDEMAIN_TOKEN; the keychain needs macOS"
+            #endif
+        case .keychain(let message): return "can't use the keychain: \(message)"
+        }
+    }
+}
+
+/// Finds the token for a server. Not thread safe: use one per queue.
+final class TokenStore {
+    static let service = "me.sheatsley.ledgerdemain"
+
+    private var cached: (server: String, result: Result<String, Error>)?
+
+    /// The token, from the keychain the first time. A refusal is remembered
+    /// too, so macOS doesn't ask again at every sync; `forget` clears it.
+    func token(for server: String) throws -> String {
+        if let cached, cached.server == server { return try cached.result.get() }
+        let result = Result { try Self.read(server) }
+        if case .failure(TokenError.notStored) = result { return try result.get() }
+        cached = (server, result)
+        return try result.get()
+    }
+
+    /// Makes the next `token(for:)` read the keychain again.
+    func forget() { cached = nil }
+
+    #if canImport(Security)
+    private static func query(_ server: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: server]
+    }
+
+    private static func read(_ server: String) throws -> String {
+        var query = query(server)
+        query[kSecReturnData] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { throw TokenError.notStored(server: server) }
+        guard status == errSecSuccess else { throw failure(status) }
+        guard let data = item as? Data, let token = String(data: data, encoding: .utf8) else {
+            throw TokenError.keychain("the stored token isn't text")
+        }
+        return token
+    }
+
+    /// Stores the token, replacing an older one. The item belongs to this
+    /// executable, so macOS asks before anything else may read it, including
+    /// the next version of ledgerdemain (it has no Developer ID signature).
+    static func save(_ token: String, for server: String) throws {
+        let deleted = SecItemDelete(query(server) as CFDictionary)
+        guard deleted == errSecSuccess || deleted == errSecItemNotFound else { throw failure(deleted) }
+        var item = query(server)
+        item[kSecAttrLabel] = "Ledgerdemain Gitea token"
+        item[kSecValueData] = Data(token.utf8)
+        let added = SecItemAdd(item as CFDictionary, nil)
+        guard added == errSecSuccess else { throw failure(added) }
+    }
+
+    private static func failure(_ status: OSStatus) -> TokenError {
+        .keychain(SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)")
+    }
+    #else
+    /// For development on Linux, which has no keychain.
+    private static func read(_ server: String) throws -> String {
+        guard let token = ProcessInfo.processInfo.environment["LEDGERDEMAIN_TOKEN"], !token.isEmpty else {
+            throw TokenError.notStored(server: server)
+        }
+        return token
+    }
+    #endif
+}

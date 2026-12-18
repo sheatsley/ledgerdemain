@@ -1,0 +1,74 @@
+import Foundation
+
+/// Where an issue lives: its server, `<owner>/<repo>` and number.
+public struct IssueRef: Hashable {
+    /// The server's address without `https://`, such as `gitea.example.com`.
+    public var server: String
+    public var owner: String
+    public var repo: String
+    public var number: Int
+
+    public init(server: String, owner: String, repo: String, number: Int) {
+        self.server = server
+        self.owner = owner
+        self.repo = repo
+        self.number = number
+    }
+
+    /// The identity of the issue's reminder: `<server>/<owner>/<repo>/<number>`.
+    public var key: String { "\(server)/\(owner)/\(repo)/\(number)" }
+
+    /// Nil when `key` isn't an issue's, such as `<repo>/<ID>`, the form
+    /// used when reminders came from ledger files (before 0.3).
+    public init?(key: String) {
+        let parts = key.split(separator: "/", omittingEmptySubsequences: false)
+        // The server may have a path, so count from the end
+        guard parts.count >= 4, parts.allSatisfy({ !$0.isEmpty }),
+              parts[parts.count - 1].allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(parts[parts.count - 1]) else { return nil }
+        self.init(server: parts.dropLast(3).joined(separator: "/"), owner: String(parts[parts.count - 3]),
+                  repo: String(parts[parts.count - 2]), number: number)
+    }
+}
+
+/// An issue on the Gitea server.
+public struct GiteaIssue: Equatable {
+    public var ref: IssueRef
+    public var title: String
+    /// The issue's web page.
+    public var url: String
+    public var labels: [String]
+    public var isOpen: Bool
+
+    public init(ref: IssueRef, title: String, url: String, labels: [String], isOpen: Bool = true) {
+        self.ref = ref
+        self.title = title
+        self.url = url
+        self.labels = labels
+        self.isOpen = isOpen
+    }
+
+    /// True while the issue should have an open reminder: it is open and has
+    /// the label from the settings.
+    public func isWaiting(label: String) -> Bool { isOpen && labels.contains(label) }
+
+    /// The labels besides the one from the settings, sorted.
+    public func labels(besides label: String) -> [String] { labels.filter { $0 != label }.sorted() }
+}
+
+/// An issue as Gitea's API returns it, without the fields nothing reads.
+struct IssueAnswer: Decodable {
+    struct Label: Decodable { var name: String }
+    struct Repository: Decodable { var name: String; var owner: String }
+
+    var number: Int
+    var title: String
+    var html_url: String
+    var state: String
+    var labels: [Label]?
+    var repository: Repository
+
+    func issue(on server: String) -> GiteaIssue {
+        GiteaIssue(ref: IssueRef(server: server, owner: repository.owner, repo: repository.name, number: number),
+                   title: title, url: html_url, labels: (labels ?? []).map(\.name), isOpen: state == "open")
+    }
+}

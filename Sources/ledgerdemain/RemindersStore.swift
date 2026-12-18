@@ -13,7 +13,7 @@ final class RemindersStore {
     private let store = EKEventStore()
     private var reminders: [String: EKReminder] = [:]
 
-    enum Failure: Error, CustomStringConvertible {
+    enum Failure: DescribedError {
         case accessDenied
         case noSource
         var description: String {
@@ -114,9 +114,16 @@ final class RemindersStore {
                 reminder.title = want.title
                 reminder.notes = want.notes.isEmpty ? nil : want.notes
                 try store.save(reminder, commit: false)
-            case .complete(let handle, _, _):
+            case .reopen(let handle, let want):
                 guard let reminder = reminders[handle] else { continue }
-                reminder.isCompleted = true
+                reminder.isCompleted = false
+                reminder.title = want.title
+                reminder.notes = want.notes.isEmpty ? nil : want.notes
+                try store.save(reminder, commit: false)
+            case .complete(let handle, _, _, let notes):
+                guard let reminder = reminders[handle] else { continue }
+                if !reminder.isCompleted { reminder.isCompleted = true }
+                reminder.notes = notes
                 try store.save(reminder, commit: false)
             }
         }

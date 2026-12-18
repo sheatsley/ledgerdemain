@@ -1,24 +1,24 @@
-// The command-line interface: status, show and sync.
+// The command-line interface: token, status, show and sync.
 import Foundation
 import LedgerKit
 
 let usage = """
 usage: ledgerdemain <command> [--config PATH]
 
-Keeps the items under "## Waiting on Ryan" in your repos' ledger.md files in
-a Reminders list. The Ledgerdemain menu bar app syncs in the background; these
-commands check ledgers and sync by hand.
+Keeps the open Gitea issues that have a label you choose in a Reminders list.
+The Ledgerdemain menu bar app syncs in the background; these commands set it
+up, show the issues and sync by hand.
 
 commands:
-  status          show the version, settings, last sync and each ledger's state
-  show            print every open item and any warnings
-  sync            update Reminders to match the ledgers
+  token           check a Gitea token and store it in the keychain
+  status          show the version, settings, last sync and issues per repo
+  show            print every waiting issue
+  sync            update Reminders to match the issues
   sync --dry-run  print what sync would change, without changing anything
   --version       print the version
 
-Settings come from \(Config.defaultPath()) (or $LEDGERDEMAIN_CONFIG)
-if it exists. Without it, ledgerdemain scans ~/repos/*/ledger.md and uses
-the list "\(Config.defaultList)".
+Settings come from \(Config.defaultPath()) (or $LEDGERDEMAIN_CONFIG),
+which must set server to your Gitea server's address and label to the label.
 """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
@@ -56,7 +56,7 @@ func runCLI(_ arguments: [String]) -> Never {
             configArg = args.removeFirst()
         case "--dry-run", "-n":
             dryRun = true
-        case "status", "show", "sync":
+        case "token", "status", "show", "sync":
             guard command == nil else { fail("one command at a time\n\(usage)", code: 2) }
             command = arg
         default:
@@ -68,82 +68,110 @@ func runCLI(_ arguments: [String]) -> Never {
     let paths = Paths(explicitConfig: configArg)
 
     switch command {
+    case "token":
+        storeToken(paths)
     case "status":
         status(paths)
     case "show":
         show(paths)
     default:
         #if canImport(EventKit)
-        let record = runSync(paths, dryRun: dryRun, say: { print($0) }, warn: warn)
+        let record = runSync(paths, tokens: TokenStore(), dryRun: dryRun, say: { print($0) }, warn: warn)
         if let error = record.error { fail(error) }
-        print("\(localTime(record.date)) \(dryRun ? "dry run: " : "")\(plural(record.changes, "change")), \(plural(record.ledgers, "ledger"))")
+        print("\(localTime(record.date)) \(dryRun ? "dry run: " : "")\(plural(record.changes, "change")); \(record.outcome)")
         #else
-        fail("sync needs macOS (EventKit); use show or status to check ledgers here")
+        fail("sync needs macOS (EventKit); use show or status to check the issues here")
         #endif
     }
     exit(0)
 }
 
+/// Reads a token without echoing it, checks that it can read issues, and
+/// stores it. From a pipe, it reads one line.
+private func storeToken(_ paths: Paths) {
+    #if canImport(Security)
+    do {
+        let (server, label) = try paths.loadConfig().required(paths)
+        let input: String?
+        if isatty(STDIN_FILENO) == 1 {
+            input = getpass("Token for \(server) (not shown): ").map { String(cString: $0) }
+        } else {
+            input = readLine()
+        }
+        let token = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if token.isEmpty { fail("no token given") }
+        let issues = try GiteaClient(server: server, label: label, token: token).waitingIssues()
+        try TokenStore.save(token, for: server)
+        print("Stored in the keychain. \(Summary(issues).headline).")
+    } catch {
+        fail(error.localizedDescription)
+    }
+    #else
+    fail("token needs macOS (the keychain); set LEDGERDEMAIN_TOKEN here instead")
+    #endif
+}
+
+/// The waiting issues in the order `GiteaClient` sorts them, by repo.
+private func issuesByRepo(_ issues: [GiteaIssue]) -> [(repo: String, issues: [GiteaIssue])] {
+    var groups: [(repo: String, issues: [GiteaIssue])] = []
+    for issue in issues {
+        let repo = "\(issue.ref.owner)/\(issue.ref.repo)"
+        if groups.last?.repo == repo { groups[groups.count - 1].issues.append(issue) } else { groups.append((repo, [issue])) }
+    }
+    return groups
+}
+
 private func status(_ paths: Paths) {
     print("ledgerdemain \(AppInfo.current.version)")
-    let config: Config, scan: Scan, loaded: [LoadedLedger]
+    let config: Config
     do {
-        (config, scan, loaded) = try loadAll(paths)
+        config = try paths.loadConfig()
     } catch {
-        fail("\(error)")
+        fail("\(paths.config): \(error.localizedDescription)")
     }
-    let exists = FileManager.default.fileExists(atPath: paths.config)
-    print("config     \(paths.config)\(exists ? "" : " (none; using defaults)")")
-    print("scanning   \(config.roots.joined(separator: ", "))\(config.exclude.isEmpty ? "" : " (skipping \(config.exclude.joined(separator: ", ")))")")
+    print("config     \(paths.config)\(FileManager.default.fileExists(atPath: paths.config) ? "" : " (none)")")
+    print("server     \(config.server ?? "not set")\(config.exclude.isEmpty ? "" : " (skipping \(config.exclude.joined(separator: ", ")))")")
+    print("label      \(config.label ?? "not set")")
     print("list       \(config.list)")
     #if canImport(EventKit)
     print("reminders  \(RemindersStore.accessDescription())")
     #endif
     if let last = SyncRecord.load(path: paths.state) {
-        let outcome = last.error.map { "failed: \($0)" } ?? "\(plural(last.changes, "change")), \(plural(last.ledgers, "ledger"))"
+        let outcome = last.error.map { "failed: \($0)" } ?? "\(plural(last.changes, "change")); \(last.outcome)"
         print("last sync  \(localTime(last.date)): \(outcome)")
     } else {
         print("last sync  never")
     }
-    print("ledgers    \(loaded.count) found")
-    let width = loaded.map(\.source.name.count).max() ?? 0
-    for entry in loaded {
-        let name = entry.source.name.padding(toLength: width, withPad: " ", startingAt: 0)
-        let state: String
-        if let ledger = entry.ledger, ledger.hasSection {
-            state = plural(ledger.openItems.count, "open item")
-        } else {
-            state = entry.warnings.first ?? "skipped"
+    do {
+        let groups = issuesByRepo(try loadIssues(try makeClient(config, paths, TokenStore()), config))
+        print("issues     \(Summary(groups.flatMap(\.issues)).headline)")
+        let width = groups.map(\.repo.count).max() ?? 0
+        for group in groups {
+            print("  \(group.repo.padding(toLength: width, withPad: " ", startingAt: 0))  \(group.issues.count)")
         }
-        let extra = entry.isSynced && !entry.warnings.isEmpty ? " (\(plural(entry.warnings.count, "warning")); see show)" : ""
-        print("  \(name)  \(state)\(extra)")
+    } catch {
+        fail(error.localizedDescription)
     }
-    for warning in scan.warnings { print("warning: \(warning)") }
 }
 
 private func show(_ paths: Paths) {
-    let loaded: [LoadedLedger]
+    let issues: [GiteaIssue], label: String
     do {
-        (_, _, loaded) = try loadAll(paths, warn: warn)
+        let config = try paths.loadConfig()
+        let client = try makeClient(config, paths, TokenStore())
+        issues = try loadIssues(client, config)
+        label = client.label
     } catch {
-        fail("\(error)")
+        fail(error.localizedDescription)
     }
-    if loaded.isEmpty { print("no ledgers found") }
-    for (index, entry) in loaded.enumerated() {
+    if issues.isEmpty { print(Summary(issues).headline) }
+    for (index, group) in issuesByRepo(issues).enumerated() {
         if index > 0 { print("") }
-        print("\(entry.source.name) (\(entry.source.path))")
-        guard let ledger = entry.ledger, ledger.hasSection else {
-            print("  skipped")
-            continue
-        }
-        if ledger.openItems.isEmpty { print("  nothing waiting") }
-        for item in ledger.openItems {
-            let kind = item.kind.map { "[\($0)] " } ?? ""
-            let id = item.id.map { "\($0) " } ?? ""
-            print("  - \(kind)\(id)\(item.title)")
-            for line in item.notes.split(separator: "\n", omittingEmptySubsequences: false) where !item.notes.isEmpty {
-                print("      \(line)")
-            }
+        print(group.repo)
+        for issue in group.issues {
+            let others = issue.labels(besides: label)
+            print("  #\(issue.ref.number) \(issue.title)\(others.isEmpty ? "" : " [\(others.joined(separator: ", "))]")")
+            print("      \(issue.url)")
         }
     }
 }

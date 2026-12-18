@@ -1,19 +1,23 @@
 import Foundation
 
-/// The outcome of the last sync, kept for `ledgerdemain status`.
+/// The outcome of the last sync, kept for `ledgerdemain status` and the menu.
 public struct SyncRecord: Codable, Equatable {
     public var date: Date
     /// Nil when the sync succeeded.
     public var error: String?
     public var changes: Int
-    public var ledgers: Int
+    /// What was waiting at the last sync that could read Gitea.
+    public var summary: Summary?
 
-    public init(date: Date, error: String? = nil, changes: Int = 0, ledgers: Int = 0) {
+    public init(date: Date, error: String? = nil, changes: Int = 0, summary: Summary? = nil) {
         self.date = date
         self.error = error
         self.changes = changes
-        self.ledgers = ledgers
+        self.summary = summary
     }
+
+    /// What was waiting, for the log and `status`.
+    public var outcome: String { summary.map { $0.headline.prefix(1).lowercased() + $0.headline.dropFirst() } ?? "issues not read" }
 
     /// `$XDG_STATE_HOME/ledgerdemain/last-sync.json`, else
     /// `~/.local/state/ledgerdemain/last-sync.json`.

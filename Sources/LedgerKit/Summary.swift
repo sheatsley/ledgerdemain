@@ -1,28 +1,20 @@
 import Foundation
 
-/// Counts for the menu bar app's status lines.
-public struct Summary: Equatable {
-    /// Open items across every synced ledger (one per reminder).
-    public var openItems: Int
-    /// Synced ledgers with at least one open item.
-    public var reposWaiting: Int
-    /// Ledgers found but skipped, such as one with no heading.
-    public var skipped: Int
-    /// Warnings across every ledger, skipped ones included.
-    public var warnings: Int
+/// How much is waiting, for the menu's first line.
+public struct Summary: Codable, Equatable {
+    public var issues: Int
+    /// Repos with at least one waiting issue.
+    public var repos: Int
 
-    public init(_ loaded: [LoadedLedger]) {
-        let synced = loaded.filter(\.isSynced)
-        openItems = synced.reduce(0) { $0 + $1.reminders.count }
-        reposWaiting = synced.filter { !$0.reminders.isEmpty }.count
-        skipped = loaded.count - synced.count
-        warnings = loaded.reduce(0) { $0 + $1.warnings.count }
+    public init(_ waiting: [GiteaIssue]) {
+        issues = waiting.count
+        repos = Set(waiting.map { "\($0.ref.server)/\($0.ref.owner)/\($0.ref.repo)" }).count
     }
 
-    /// "Nothing waiting on you", or "12 items waiting in 5 repos".
+    /// "Nothing waiting on you", or "12 issues waiting in 5 repos".
     public var headline: String {
-        guard openItems > 0 else { return "Nothing waiting on you" }
-        return "\(plural(openItems, "item")) waiting in \(plural(reposWaiting, "repo"))"
+        guard issues > 0 else { return "Nothing waiting on you" }
+        return "\(plural(issues, "issue")) waiting in \(plural(repos, "repo"))"
     }
 }
 

@@ -28,9 +28,11 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>__COPYRIGHT__</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Ledgerdemain adds the items waiting on you in your project ledgers to Reminders, and completes them when they leave the ledger.</string>
+	<string>Ledgerdemain adds the issues waiting on you to Reminders, and completes them when they no longer are.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>Ledgerdemain adds the items waiting on you in your project ledgers to Reminders, and completes them when they leave the ledger.</string>
+	<string>Ledgerdemain adds the issues waiting on you to Reminders, and completes them when they no longer are.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Ledgerdemain reads the issues waiting on you from your Gitea server.</string>
 	<key>GitCommit</key>
 	<string>__COMMIT__</string>
 	<key>Developer</key>

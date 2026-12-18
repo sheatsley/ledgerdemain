@@ -1,41 +1,27 @@
 import Foundation
 
-/// One ledger found by scanning: `<root>/<repo>/ledger.md`.
-public struct LedgerSource: Equatable {
-    /// Absolute path to the ledger file.
-    public var path: String
-    /// The repo folder's name. Part of each reminder's identity and title.
-    public var name: String
-
-    public init(path: String, name: String) {
-        self.path = path
-        self.name = name
-    }
-}
-
-/// Settings from the optional config file. Every key has a default, so
-/// ledgerdemain works with no config file at all.
+/// Settings from the config file. `server` and `label` have no default.
 public struct Config: Equatable {
-    /// Folders whose subfolders are scanned for `ledger.md`.
-    public var roots: [String]
-    /// Repo folder names to skip.
+    /// The Gitea server's address without a trailing slash, such as
+    /// `https://gitea.example.com`. Nil until it is set.
+    public var server: String?
+    /// The label that marks an issue as waiting on you. Nil until it is set.
+    public var label: String?
+    /// Repos to skip, as `<repo>` or `<owner>/<repo>`.
     public var exclude: [String]
     /// The Reminders list every reminder goes to.
     public var list: String
 
     public static let defaultList = "ledgerdemain"
 
-    public init(roots: [String], exclude: [String] = [], list: String = Config.defaultList) {
-        self.roots = roots
+    public init(server: String? = nil, label: String? = nil, exclude: [String] = [], list: String = Config.defaultList) {
+        self.server = server
+        self.label = label
         self.exclude = exclude
         self.list = list
     }
 
-    public static func defaults(home: String = NSHomeDirectory()) -> Config {
-        Config(roots: [home + "/repos"])
-    }
-
-    public struct Error: Swift.Error, CustomStringConvertible {
+    public struct Error: DescribedError {
         public var description: String
         init(_ line: Int, _ message: String) { description = "line \(line): \(message)" }
         init(_ message: String) { description = message }
@@ -53,10 +39,10 @@ public struct Config: Equatable {
 
     /// Loads the config file, or the defaults when `path` doesn't exist and
     /// `required` is false.
-    public static func load(path: String, required: Bool = false, home: String = NSHomeDirectory()) throws -> Config {
+    public static func load(path: String, required: Bool = false) throws -> Config {
         guard FileManager.default.fileExists(atPath: path) else {
             if required { throw Error("no config file at \(path)") }
-            return defaults(home: home)
+            return Config()
         }
         let text: String
         do {
@@ -64,18 +50,17 @@ public struct Config: Equatable {
         } catch {
             throw Error("can't read \(path): \(error.localizedDescription)")
         }
-        return try parse(text, baseDirectory: (path as NSString).deletingLastPathComponent, home: home)
+        return try parse(text)
     }
 
     /// Parses the config, a small subset of TOML:
     ///
-    ///     roots = ["~/repos"]          # folders to scan (default ~/repos)
-    ///     exclude = ["scratch"]  # repo folders to skip (default none)
-    ///     list = "ledgerdemain"        # Reminders list (default ledgerdemain)
-    ///
-    /// Relative roots are taken from `baseDirectory`; `~` is `home`.
-    public static func parse(_ text: String, baseDirectory: String, home: String) throws -> Config {
-        var config = defaults(home: home)
+    ///     server = "https://gitea.example.com"  # the Gitea server
+    ///     label = "waiting-on-me"               # issues with this label
+    ///     exclude = ["scratch"]                 # repos to skip (default none)
+    ///     list = "ledgerdemain"                 # Reminders list (default ledgerdemain)
+    public static func parse(_ text: String) throws -> Config {
+        var config = Config()
         var seen = Set<String>()
         var number = 0
         for raw in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
@@ -83,7 +68,7 @@ public struct Config: Equatable {
             let line = stripComment(String(raw)).trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
             if line.hasPrefix("[") {
-                throw Error(number, "tables aren't supported; use roots, exclude and list")
+                throw Error(number, "tables aren't supported; use server, label, exclude and list")
             }
             guard let eq = line.firstIndex(of: "=") else {
                 throw Error(number, "expected key = value")
@@ -92,27 +77,41 @@ public struct Config: Equatable {
             let value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
             guard seen.insert(key).inserted else { throw Error(number, "\(key) is set twice") }
             switch key {
+            case "server":
+                config.server = try parseServer(try parseString(value, line: number), line: number)
             case "roots":
-                let roots = try parseStringArray(value, line: number)
-                if roots.isEmpty { throw Error(number, "roots must list at least one folder") }
-                config.roots = roots.map { expand($0, baseDirectory: baseDirectory, home: home) }
+                throw Error(number, "roots is no longer used, since ledgerdemain reads issues from a Gitea server; replace it with server")
+            case "label":
+                let label = try parseString(value, line: number)
+                // Gitea's API separates labels with commas
+                if label.isEmpty || label.contains(",") { throw Error(number, "label must be one label, without commas") }
+                config.label = label
             case "exclude":
                 config.exclude = try parseStringArray(value, line: number)
             case "list":
                 config.list = try parseString(value, line: number)
                 if config.list.isEmpty { throw Error(number, "list must not be empty") }
             default:
-                throw Error(number, "unknown key \(key); expected roots, exclude or list")
+                throw Error(number, "unknown key \(key); expected server, label, exclude or list")
             }
         }
         return config
     }
 
-    static func expand(_ path: String, baseDirectory: String, home: String) -> String {
-        var p = path
-        if p == "~" { p = home } else if p.hasPrefix("~/") { p = home + p.dropFirst(1) }
-        if !p.hasPrefix("/") { p = baseDirectory + "/" + p }
-        return (p as NSString).standardizingPath
+    /// Checks the server's address and drops its trailing slash. It must use
+    /// https, since the token goes with every request.
+    static func parseServer(_ value: String, line: Int) throws -> String {
+        var address = value
+        while address.hasSuffix("/") { address.removeLast() }
+        guard var parts = URLComponents(string: address), parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.query == nil, parts.fragment == nil else {
+            throw Error(line, "server must be an https address, like \"https://gitea.example.com\"")
+        }
+        // One spelling per server, since it is part of each reminder's key
+        parts.scheme = "https"
+        parts.host = host.lowercased()
+        if parts.port == 443 { parts.port = nil }
+        return parts.string ?? address
     }
 
     /// Drops a `#` comment that is not inside a quoted string.
@@ -134,7 +133,7 @@ public struct Config: Equatable {
     /// Parses a one-line array of strings: `["a", 'b']`.
     static func parseStringArray(_ value: String, line: Int) throws -> [String] {
         guard value.hasPrefix("["), value.hasSuffix("]") else {
-            throw Error(line, "value must be a list of strings on one line, like [\"~/repos\"]")
+            throw Error(line, "value must be a list of strings on one line, like [\"scratch\"]")
         }
         var items: [String] = []
         var rest = value.dropFirst().dropLast().trimmingCharacters(in: .whitespaces)[...]
