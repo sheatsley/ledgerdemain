@@ -3,8 +3,8 @@ import Testing
 @testable import LedgerKit
 
 struct SummaryTests {
-    func issue(_ owner: String, _ repo: String, _ number: Int) -> GiteaIssue {
-        GiteaIssue(ref: IssueRef(server: "g.example", owner: owner, repo: repo, number: number), title: "t", url: "u", labels: ["waiting-on-me"])
+    func issue(_ owner: String, _ repo: String, _ number: Int) -> RemoteIssue {
+        RemoteIssue(ref: IssueRef(server: "g.example", owner: owner, repo: repo, number: number), title: "t", url: "u", labels: ["waiting-on-me"])
     }
 
     @Test func counts() {

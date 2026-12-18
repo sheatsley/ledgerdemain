@@ -1,14 +1,18 @@
-# ledgerdemain settings. Copy to ~/.config/ledgerdemain/config.toml and set
-# the server and the label.
-
-# Your Gitea server. Store its token with `ledgerdemain token`.
-server = "https://gitea.example.com"
-
-# Open issues with this label become reminders.
-label = "waiting-on-me"
-
-# Repos to skip, as "repo" or "owner/repo".
-exclude = []
+# ledgerdemain settings. The settings window writes this file; you can also
+# copy this example to ~/.config/ledgerdemain/config.toml and edit it. Store a
+# Gitea token with `ledgerdemain token`, and sign in to GitHub with
+# `ledgerdemain sign-in`.
 
 # The Reminders list for every reminder. ledgerdemain creates it if needed.
 list = "ledgerdemain"
+
+# One [[source]] for each place to read issues from.
+[[source]]
+service = "gitea"
+server = "https://gitea.example.com"
+label = "waiting-on-me"  # open issues with this label become reminders
+exclude = []             # repos to skip, as "repo" or "owner/repo"
+
+[[source]]
+service = "github"
+label = "waiting-on-me"

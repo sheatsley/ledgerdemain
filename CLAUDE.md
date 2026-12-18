@@ -1,12 +1,12 @@
 # CLAUDE.md
 
-ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open issues with a chosen label from a Gitea server over its API (for Ryan, `waiting-on-ryan` on their Gitea) and syncs them into one Reminders list (`ledgerdemain`) with EventKit. It syncs at launch and every 5 minutes, and runs on Ryan's Mac mini, installed as a cask from `sheatsley/tap`. The same executable is the `ledgerdemain` CLI (`token`, `status`, `show`, `sync`) when run from a terminal or with arguments; the cask links it. The structure, About window and release flow follow Ryan's Stagehand app (github.com/sheatsley/stagehand). The repo lives on Ryan's Gitea; GitHub has a public copy of `main` and the tags. User docs are in `README.md`, decisions in `docs/decisions.md`. Open work is in the Gitea issues; `ledger.md` only repeats the ones waiting on Ryan, for version 0.2, and goes once 0.3.0 runs on the mini.
+ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open issues with a chosen label from GitHub and Gitea servers over their APIs (for Ryan, `waiting-on-ryan` on their Gitea) and syncs them into one Reminders list (`ledgerdemain`) with EventKit. It syncs at launch and every 5 minutes, and runs on Ryan's Mac mini, installed as a cask from `sheatsley/tap`. The same executable is the `ledgerdemain` CLI (`status`, `show`, `sync`, `token`, `sign-in`) when run from a terminal or with arguments; the cask links it. The structure, About window and release flow follow Ryan's Stagehand app (github.com/sheatsley/stagehand). The repo lives on Ryan's Gitea; GitHub has a public copy of `main` and the tags. User docs are in `README.md`, decisions in `docs/decisions.md`. Open work is in the Gitea issues; `ledger.md` only repeats the ones waiting on Ryan, for version 0.2, and goes once 0.4.0 runs on the mini.
 
 ## Layout
 
-- `Sources/LedgerKit/`: the issue model and reminder keys (`GiteaIssue.swift`), the API client (`Gitea.swift`), the config file (`Config.swift`), sync planning (`Sync.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
-- `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (reading and one sync, shared); `TokenStore.swift` (the token in the keychain; `$LEDGERDEMAIN_TOKEN` on Linux); the EventKit store (`RemindersStore.swift`), macOS only.
-- `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About window, login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` draws the menu bar icon.
+- `Sources/LedgerKit/`: the issue model, reminder keys and the `IssueSource` protocol (`Issue.swift`), HTTP and errors (`HTTP.swift`), the API clients (`Gitea.swift`, `GitHub.swift`, which also has the GitHub App's client ID and the device-flow sign-in), sources and the config file, which it also writes (`Config.swift`), sync planning (`Sync.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
+- `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (sign-ins, reading every source and one sync, shared); `TokenStore.swift` (sign-ins in the keychain, one per server; `$LEDGERDEMAIN_TOKEN` on Linux); the EventKit store (`RemindersStore.swift`), macOS only.
+- `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About and settings windows (`SettingsWindow.swift`), login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` draws the menu bar icon.
 - `Resources/Info.plist`: the app's Info.plist template (Reminders and local network usage strings, `LSUIElement`); `scripts/build.sh` fills it in. `Resources/AppIcon.png` becomes the app icon; it is made from `Resources/AppIcon.svg` (edit that, then `rsvg-convert Resources/AppIcon.svg -o Resources/AppIcon.png`, from `librsvg2-bin`).
 - `Tests/LedgerKitTests/`: swift-testing unit tests for LedgerKit (the Command Line Tools ship swift-testing but not XCTest).
 - `docs/decisions.md`: what was settled, by whom and when.
@@ -21,15 +21,15 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 ## Commands
 
 - Test: `make test` (`scripts/test.sh`: `swift test`, plus the path of the test macros that Swift 6.4 needs on a Mac with only the Command Line Tools). Works in the VM and on the Mac.
-- Check the reading: `swift run ledgerdemain status` and `show` with `--config <file>`, where the file sets `server` and `label`. In the VM they take the token from `$LEDGERDEMAIN_TOKEN`; fill it from the token file inside the command, never type or print it.
+- Check the reading: `swift run ledgerdemain status` and `show` with `--config <file>` and a Gitea `[[source]]` in it. In the VM they take the token from `$LEDGERDEMAIN_TOKEN`; fill it from the token file inside the command, never type or print it.
 
 ## Rules
 
-- The app, EventKit and keychain code is not even compiled in the VM, and is not verified until it has run on the Mac; say so in PRs that touch `App/`, `RemindersStore.swift`, `TokenStore.swift` or `Engine.swift`'s sync.
+- The app, EventKit and keychain code is not even compiled in the VM, and is not verified until it has run on the Mac; say so in PRs that touch `App/`, `RemindersStore.swift`, `TokenStore.swift`, `Engine.swift`'s sync or the settings window. Nothing here can try GitHub: Claude has no GitHub sign-in.
 - Keep the app small: Time Machine-style menu items, an About window like About This Mac, a template menu bar icon. Ideas beyond that go to Ryan first.
 - Keep all reading and sync decisions in LedgerKit, with tests, and keep `RemindersStore` a thin adapter.
 - Never touch a reminder whose URL isn't `ledgerdemain://item/...`. A server that can't be read, a token that sees less than before, or a repo that is excluded or gone must complete nothing: only a lookup of the issue itself may.
-- Ledgerdemain only reads from Gitea, and sends the token nowhere but the configured server (https, no redirects followed). Never log the token.
+- Ledgerdemain only reads issues, and sends each sign-in nowhere but its own server (https, no redirects followed). Never log a token. The GitHub App asks for nothing beyond reading issues.
 - Others use this tool too: nothing in the code or the README may assume Ryan's server, label or repos.
 - The repo is public: never commit the names of Ryan's other repos, private paths, or text from his private issues (in tests, docs or examples). Public repos (gtok, homebrew-tap, stagehand) are fine.
 - A reminder's key (`<server>/<owner>/<repo>/<issue number>`) is its identity. Changing how keys are built orphans every existing reminder; treat it as a breaking change and ask Ryan.
@@ -41,7 +41,8 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 Everything here runs on the Mac mini, in `~/repos/ledgerdemain`. Claude gives the exact command and works from the output.
 
 - Build the app: `make build` (`scripts/build.sh`: release build, bundle, Info.plist, ad-hoc signing) gives `build/Ledgerdemain.app`; `make run` builds and launches it. The only check that the macOS code compiles. Logs: `tail -f ~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
-- Store the token: `ledgerdemain token` (asks for it without showing it). Ryan makes it; Claude never sees it.
+- Set up sources: the settings window, or `ledgerdemain token` (Gitea) and `ledgerdemain sign-in` (GitHub). Ryan makes the tokens; Claude never sees them.
+- The GitHub App (Ledgerdemain, on Ryan's GitHub account): its settings and installations.
 - Sync from a terminal: `swift run ledgerdemain sync [--dry-run]`. Uses the terminal app's Reminders access; only Ryan can answer that prompt.
 - Try the app: the menu, its own Reminders prompt, Open at Login and syncing can't be tested anywhere else.
 - Release: Claude's pull request moves `[Unreleased]` in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`; once it's merged, `gtok github make release VERSION=X.Y.Z` (`gh` needs the GitHub token). It tests, builds, zips, makes a signed `vX.Y.Z` tag and pushes it to Gitea, waits until Gitea has passed it on to GitHub, publishes the GitHub release with the changelog section as notes, then runs `scripts/update-tap.sh X.Y.Z <zip sha256>`, which fills in the cask, removes the old formula, runs the tap's `make check`, shows the diff, and commits (signed) and pushes the tap's `main` on confirmation. `TAP_DIR` overrides the tap checkout (default `~/repos/homebrew-tap`). If the tap step fails, the GitHub release is already out: fix `packaging/homebrew/`, merge, and rerun the printed `update-tap.sh` command.

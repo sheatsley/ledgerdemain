@@ -3,8 +3,8 @@ import Testing
 @testable import LedgerKit
 
 struct SyncTests {
-    func issue(_ number: Int, _ title: String = "T", labels: [String] = ["waiting-on-me"]) -> GiteaIssue {
-        GiteaIssue(ref: ref(number), title: title, url: "https://g.example/me/gtok/issues/\(number)", labels: labels)
+    func issue(_ number: Int, _ title: String = "T", labels: [String] = ["waiting-on-me"]) -> RemoteIssue {
+        RemoteIssue(ref: ref(number), title: title, url: "https://g.example/me/gtok/issues/\(number)", labels: labels)
     }
 
     func ref(_ number: Int, repo: String = "gtok") -> IssueRef { IssueRef(server: "g.example", owner: "me", repo: repo, number: number) }

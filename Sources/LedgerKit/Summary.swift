@@ -6,7 +6,7 @@ public struct Summary: Codable, Equatable {
     /// Repos with at least one waiting issue.
     public var repos: Int
 
-    public init(_ waiting: [GiteaIssue]) {
+    public init(_ waiting: [RemoteIssue]) {
         issues = waiting.count
         repos = Set(waiting.map { "\($0.ref.server)/\($0.ref.owner)/\($0.ref.repo)" }).count
     }

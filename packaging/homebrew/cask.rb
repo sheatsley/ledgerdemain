@@ -4,7 +4,7 @@ cask "ledgerdemain" do
 
   url "https://github.com/sheatsley/ledgerdemain/releases/download/v#{version}/Ledgerdemain-#{version}.zip"
   name "Ledgerdemain"
-  desc "Menu bar app that syncs Gitea issues waiting on you to Reminders"
+  desc "Menu bar app that syncs GitHub and Gitea issues waiting on you to Reminders"
   homepage "https://github.com/sheatsley/ledgerdemain"
 
   livecheck do

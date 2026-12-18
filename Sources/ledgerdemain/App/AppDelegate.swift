@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Every sync runs on this one queue, so syncs never overlap.
     private let queue = DispatchQueue(label: "ledgerdemain.sync")
     /// Used on `queue` only.
-    private let tokens = TokenStore()
+    private let credentials = Credentials()
+    private var settings: SettingsWindow?
     /// The last sync's warnings, so the log gets each one once. `queue` only.
     private var lastWarnings: [String] = []
     private var timer: DispatchSourceTimer?
@@ -41,6 +42,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer.resume()
         self.timer = timer
 
+        settings = SettingsWindow(paths: paths) { [weak self] in self?.sync(retryToken: true) }
+        // Nothing set up yet: open the settings instead of failing to sync
+        if let config = try? paths.loadConfig(), config.sources.isEmpty {
+            Log.write("app", "No sources yet; opening the settings")
+            settings?.show()
+            return
+        }
+
         // First sync now; it asks for Reminders access the first time
         sync()
     }
@@ -50,9 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func sync(retryToken: Bool = false) {
         DispatchQueue.main.async { self.syncsRunning += 1 }
         queue.async { [self] in
-            if retryToken { tokens.forget() }
+            if retryToken { credentials.forget() }
             var warnings: [String] = []
-            let record = runSync(paths, tokens: tokens, dryRun: false,
+            let record = runSync(paths, credentials: credentials, dryRun: false,
                                  say: { Log.write("sync", $0) },
                                  warn: { warnings.append($0) })
             for warning in warnings where !lastWarnings.contains(warning) { Log.write("warning", warning) }
@@ -89,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addAction("Open Reminders", #selector(openReminders))
         menu.addItem(.separator())
 
+        addAction("Settings…", #selector(showSettings)).keyEquivalent = ","
         addAction("Open at Login", #selector(toggleOpenAtLogin)).state = LoginItem.isEnabled ? .on : .off
         menu.addItem(.separator())
 
@@ -140,6 +150,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func syncClicked() {
         Log.write("menu", "Sync Now clicked")
         sync(retryToken: true)
+    }
+
+    @objc private func showSettings() {
+        settings?.show()
     }
 
     @objc private func openReminders() {

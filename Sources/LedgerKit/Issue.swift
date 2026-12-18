@@ -2,7 +2,8 @@ import Foundation
 
 /// Where an issue lives: its server, `<owner>/<repo>` and number.
 public struct IssueRef: Hashable {
-    /// The server's address without `https://`, such as `gitea.example.com`.
+    /// The server's address without `https://`, such as `gitea.example.com`
+    /// or `github.com`.
     public var server: String
     public var owner: String
     public var repo: String
@@ -19,7 +20,7 @@ public struct IssueRef: Hashable {
     public var key: String { "\(server)/\(owner)/\(repo)/\(number)" }
 
     /// Nil when `key` isn't an issue's, such as `<repo>/<ID>`, the form
-    /// used when reminders came from ledger files (before 0.3).
+    /// used when reminders came from ledger files (before 0.4).
     public init?(key: String) {
         let parts = key.split(separator: "/", omittingEmptySubsequences: false)
         // The server may have a path, so count from the end
@@ -30,8 +31,8 @@ public struct IssueRef: Hashable {
     }
 }
 
-/// An issue on the Gitea server.
-public struct GiteaIssue: Equatable {
+/// An issue on a Gitea server or GitHub.
+public struct RemoteIssue: Equatable {
     public var ref: IssueRef
     public var title: String
     /// The issue's web page.
@@ -55,20 +56,30 @@ public struct GiteaIssue: Equatable {
     public func labels(besides label: String) -> [String] { labels.filter { $0 != label }.sorted() }
 }
 
-/// An issue as Gitea's API returns it, without the fields nothing reads.
-struct IssueAnswer: Decodable {
-    struct Label: Decodable { var name: String }
-    struct Repository: Decodable { var name: String; var owner: String }
+/// What a single lookup says about an issue that the search didn't return.
+public enum IssueLookup: Equatable {
+    /// Open and still labeled.
+    case waiting
+    /// Closed, no longer labeled, deleted, or moved to another repo (where
+    /// the search finds it under its new key).
+    case ended
+    /// Not found: the token can't see it, or its repo, any more.
+    case missing
+}
 
-    var number: Int
-    var title: String
-    var html_url: String
-    var state: String
-    var labels: [Label]?
-    var repository: Repository
+/// Reads the waiting issues of one source.
+public protocol IssueSource {
+    /// The server as reminder keys name it, such as `github.com`.
+    var name: String { get }
+    /// The label that marks an issue as waiting.
+    var label: String { get }
+    /// Every open issue with the label that the token can see, sorted by
+    /// repo and number. Pull requests are left out.
+    func waitingIssues() throws -> [RemoteIssue]
+    /// Looks up one issue.
+    func lookUp(_ ref: IssueRef) throws -> IssueLookup
+}
 
-    func issue(on server: String) -> GiteaIssue {
-        GiteaIssue(ref: IssueRef(server: server, owner: repository.owner, repo: repository.name, number: number),
-                   title: title, url: html_url, labels: (labels ?? []).map(\.name), isOpen: state == "open")
-    }
+func sortedIssues(_ found: [IssueRef: RemoteIssue]) -> [RemoteIssue] {
+    found.values.sorted { ($0.ref.repo, $0.ref.owner, $0.ref.number) < ($1.ref.repo, $1.ref.owner, $1.ref.number) }
 }

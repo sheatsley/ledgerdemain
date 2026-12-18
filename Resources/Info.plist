@@ -32,7 +32,7 @@
 	<key>NSRemindersUsageDescription</key>
 	<string>Ledgerdemain adds the issues waiting on you to Reminders, and completes them when they no longer are.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Ledgerdemain reads the issues waiting on you from your Gitea server.</string>
+	<string>Ledgerdemain reads the issues waiting on you from a Gitea server on your network.</string>
 	<key>GitCommit</key>
 	<string>__COMMIT__</string>
 	<key>Developer</key>

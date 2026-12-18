@@ -12,13 +12,19 @@ final class FakeServer {
 
     init(_ answers: [(status: Int, body: String)]) { self.answers = answers }
 
-    var client: GiteaClient {
-        GiteaClient(server: "https://g.example", label: "waiting-on-me", token: "secret") { request in
+    var send: Send {
+        { request in
             self.requests.append(request)
             let answer = self.answers.removeFirst()
             return (answer.status, Data(answer.body.utf8))
         }
     }
+
+    var client: GiteaClient {
+        GiteaClient(server: "https://g.example", label: "waiting-on-me", token: "secret", send: send)
+    }
+
+    var urls: [String] { requests.map { $0.url!.absoluteString } }
 }
 
 struct GiteaTests {
@@ -42,7 +48,7 @@ struct GiteaTests {
         ])
         let issues = try server.client.waitingIssues()
         #expect(issues.map(\.ref) == [ref("a", 9), ref("a", 10), ref("b", 2)])
-        #expect(issues[2] == GiteaIssue(ref: ref("b", 2), title: "Issue 2", url: "https://g.example/me/b/issues/2",
+        #expect(issues[2] == RemoteIssue(ref: ref("b", 2), title: "Issue 2", url: "https://g.example/me/b/issues/2",
                                    labels: ["waiting-on-me", "decide"]))
         #expect(server.requests.map { $0.url!.absoluteString } == (1...3).map {
             "https://g.example/api/v1/repos/issues/search?type=issues&state=open&labels=waiting-on-me&limit=50&page=\($0)"
@@ -57,12 +63,12 @@ struct GiteaTests {
     }
 
     @Test func searchErrors() {
-        for (status, error) in [(401, GiteaError.unauthorized), (403, .forbidden), (302, .status(302)), (500, .status(500))] {
+        for (status, error) in [(401, SourceError.unauthorized("g.example")), (403, .forbidden("g.example")), (302, .status("g.example", 302)), (500, .status("g.example", 500))] {
             #expect(throws: error) { try FakeServer([(status, "{}")]).client.waitingIssues() }
         }
-        #expect(throws: GiteaError.self) { try FakeServer([(200, "<html>")]).client.waitingIssues() }
+        #expect(throws: SourceError.self) { try FakeServer([(200, "<html>")]).client.waitingIssues() }
         // A later page that fails must not pass for a short list
-        #expect(throws: GiteaError.status(502)) {
+        #expect(throws: SourceError.status("g.example", 502)) {
             try FakeServer([(200, "[\(json("a", 1))]"), (502, "")]).client.waitingIssues()
         }
     }
@@ -79,8 +85,8 @@ struct GiteaTests {
         #expect(try result(200, json("renamed", 1)) == .ended)
         #expect(try result(301) == .ended)
         #expect(try result(404) == .missing)
-        #expect(throws: GiteaError.unauthorized) { try result(401) }
-        #expect(throws: GiteaError.status(500)) { try result(500) }
+        #expect(throws: SourceError.unauthorized("g.example")) { try result(401) }
+        #expect(throws: SourceError.status("g.example", 500)) { try result(500) }
     }
 
     @Test func keys() {

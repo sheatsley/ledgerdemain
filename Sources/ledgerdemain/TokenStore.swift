@@ -13,7 +13,7 @@ enum TokenError: DescribedError {
         switch self {
         case .notStored(let server):
             #if canImport(Security)
-            return "no token stored for \(server). Store one with: ledgerdemain token"
+            return "no sign-in stored for \(server). Set it up in Ledgerdemain's settings"
             #else
             return "no token for \(server). Set LEDGERDEMAIN_TOKEN; the keychain needs macOS"
             #endif
@@ -22,24 +22,35 @@ enum TokenError: DescribedError {
     }
 }
 
-/// Finds the token for a server. Not thread safe: use one per queue.
+/// Finds the stored sign-in for a server (its https address). Not thread
+/// safe: use one per queue.
 final class TokenStore {
     static let service = "me.sheatsley.ledgerdemain"
 
-    private var cached: (server: String, result: Result<String, Error>)?
+    private var cached: [String: Result<String, Error>] = [:]
 
-    /// The token, from the keychain the first time. A refusal is remembered
-    /// too, so macOS doesn't ask again at every sync; `forget` clears it.
+    /// The stored text, from the keychain the first time. A refusal is
+    /// remembered too, so macOS doesn't ask again at every sync; `forget`
+    /// clears it.
     func token(for server: String) throws -> String {
-        if let cached, cached.server == server { return try cached.result.get() }
+        if let cached = cached[server] { return try cached.get() }
         let result = Result { try Self.read(server) }
         if case .failure(TokenError.notStored) = result { return try result.get() }
-        cached = (server, result)
+        cached[server] = result
         return try result.get()
     }
 
-    /// Makes the next `token(for:)` read the keychain again.
-    func forget() { cached = nil }
+    /// Stores a new value and remembers it.
+    func replace(_ token: String, for server: String) throws {
+        try Self.save(token, for: server)
+        cached[server] = .success(token)
+    }
+
+    /// Makes the next `token(for:)` read the keychain again: for one server,
+    /// or all.
+    func forget(_ server: String? = nil) {
+        if let server { cached[server] = nil } else { cached = [:] }
+    }
 
     #if canImport(Security)
     private static func query(_ server: String) -> [CFString: Any] {
@@ -66,10 +77,16 @@ final class TokenStore {
         let deleted = SecItemDelete(query(server) as CFDictionary)
         guard deleted == errSecSuccess || deleted == errSecItemNotFound else { throw failure(deleted) }
         var item = query(server)
-        item[kSecAttrLabel] = "Ledgerdemain Gitea token"
+        item[kSecAttrLabel] = "Ledgerdemain sign-in for \(server)"
         item[kSecValueData] = Data(token.utf8)
         let added = SecItemAdd(item as CFDictionary, nil)
         guard added == errSecSuccess else { throw failure(added) }
+    }
+
+    /// Removes a server's sign-in, if there is one.
+    static func delete(for server: String) throws {
+        let status = SecItemDelete(query(server) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw failure(status) }
     }
 
     private static func failure(_ status: OSStatus) -> TokenError {
@@ -83,5 +100,11 @@ final class TokenStore {
         }
         return token
     }
+
+    static func save(_ token: String, for server: String) throws {
+        throw TokenError.keychain("the keychain needs macOS")
+    }
+
+    static func delete(for server: String) throws {}
     #endif
 }

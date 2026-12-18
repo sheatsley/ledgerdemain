@@ -6,44 +6,88 @@ struct ConfigTests {
     func parse(_ text: String) throws -> Config { try Config.parse(text) }
 
     @Test func defaults() throws {
-        let expected = Config(server: nil, exclude: [], list: "ledgerdemain")
-        #expect(try parse("") == expected)
-        #expect(try parse("# only a comment\n\n") == expected)
+        #expect(try parse("") == Config(sources: [], list: "ledgerdemain"))
+        #expect(try parse("# only a comment\n\n") == Config())
     }
 
-    @Test func allKeys() throws {
+    @Test func sources() throws {
         let config = try parse("""
-        server = "https://Gitea.example.com:3000/"  # the server
+        list = "Waiting # on me"
+
+        [[source]]
+        service = "gitea"
+        server = "HTTPS://Gitea.example.com:3000/"  # the server
         label = "needs #me"
         exclude = ["scratch", 'me/a#b', "old \\"one\\""]
-        list = "Waiting # on me"
+
+        [[ source ]]
+        service = "github"
+        label = 'waiting-on-me'
         """)
-        #expect(config == Config(server: "https://gitea.example.com:3000", label: "needs #me",
-                                 exclude: ["scratch", "me/a#b", "old \"one\""], list: "Waiting # on me"))
+        #expect(config == Config(sources: [
+            Source(service: .gitea, server: "https://gitea.example.com:3000", label: "needs #me",
+                   exclude: ["scratch", "me/a#b", "old \"one\""]),
+            Source(service: .github, label: "waiting-on-me"),
+        ], list: "Waiting # on me"))
+        #expect(config.sources.map(\.name) == ["gitea.example.com:3000", "github.com"])
+    }
+
+    @Test func shortForm() throws {
+        let config = try parse("""
+        server = "https://gitea.example.com"
+        label = "waiting-on-me"
+        exclude = ["scratch"]
+        """)
+        #expect(config.sources == [Source(service: .gitea, server: "https://gitea.example.com", label: "waiting-on-me", exclude: ["scratch"])])
+    }
+
+    @Test func writtenFileReadsBack() throws {
+        let config = Config(sources: [
+            Source(service: .gitea, server: "https://g.example/git", label: "a \"b\" \\ c", exclude: ["x", "me/y"]),
+            Source(service: .github, label: "waiting-on-me"),
+        ], list: "Mine")
+        #expect(try parse(config.text) == config)
+        #expect(try parse(Config().text) == Config())
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path + "/sub/config.toml"
+        defer { try? FileManager.default.removeItem(atPath: ((path as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent) }
+        try config.save(path: path)
+        #expect(try Config.load(path: path) == config)
     }
 
     @Test func rootsExplainsTheChange() {
         #expect { try parse("roots = [\"~/repos\"]") } throws: { "\($0)".contains("no longer used") }
     }
 
-    @Test func emptyExclude() throws {
-        #expect(try parse("exclude = []").exclude == [])
+    @Test func checks() throws {
+        #expect(try Source.checkServer(" https://G.example:443/ ") == "https://g.example")
+        #expect(try Source.checkLabel(" waiting ") == "waiting")
+        #expect(throws: (any Error).self) { try Source.checkServer("g.example") }
     }
 
     @Test func errors() {
+        let gitea = "[[source]]\nservice = \"gitea\"\nlabel = \"l\"\n"
         let bad = [
-            "[ledger]",                    // tables
-            "server = \"http://g.example\"", // not https
-            "label = \"\"",                // empty
-            "label = \"a,b\"",             // two labels
-            "server = \"gitea.example\"",  // no scheme
-            "server = \"https://\"",       // no host
-            "server = \"https://a:b@g\"",  // credentials
-            "exclude = \"a\"",             // not a list
-            "exclude = [a]",               // unquoted
-            "exclude = [\"a\" \"b\"]",     // missing comma
-            "exclude = [\"a\"",            // unterminated list
-            "exclude = [\"a]",             // unterminated string
+            "[ledger]",                              // other tables
+            "[[source]]\nlabel = \"l\"",              // no service
+            "[[source]]\nservice = \"gitlab\"\nlabel = \"l\"",  // unknown service
+            gitea,                                   // Gitea without server
+            "[[source]]\nservice = \"github\"",       // no label
+            "[[source]]\nservice = \"github\"\nserver = \"https://g.example\"\nlabel = \"l\"",  // GitHub elsewhere
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\n[[source]]\nservice = \"github\"\nlabel = \"m\"",  // twice
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nlist = \"x\"",  // list inside a source
+            "server = \"https://g.example\"\nlabel = \"l\"\n[[source]]\nservice = \"github\"\nlabel = \"m\"",  // both forms
+            "server = \"https://g.example\"",        // short form without label
+            "label = \"l\"",                         // short form without server
+            gitea + "server = \"http://g.example\"",   // not https
+            gitea + "server = \"https://\"",           // no host
+            gitea + "server = \"https://a:b@g\"",      // credentials
+            "[[source]]\nservice = \"github\"\nlabel = \"\"",     // empty label
+            "[[source]]\nservice = \"github\"\nlabel = \"a,b\"",  // two labels
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = \"a\"",  // not a list
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [a]",      // unquoted
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [\"a\" \"b\"]",  // missing comma
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [\"a\"",  // unterminated list
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [\"a]",   // unterminated string
             "list = \"\"",                 // empty list name
             "list = x",                    // unquoted
             "lsit = \"x\"",                // typo

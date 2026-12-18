@@ -1,24 +1,25 @@
-// The command-line interface: token, status, show and sync.
+// The command-line interface: status, show, sync, token and sign-in.
 import Foundation
 import LedgerKit
 
 let usage = """
 usage: ledgerdemain <command> [--config PATH]
 
-Keeps the open Gitea issues that have a label you choose in a Reminders list.
-The Ledgerdemain menu bar app syncs in the background; these commands set it
-up, show the issues and sync by hand.
+Keeps the open issues that have a label you choose, on Gitea servers and
+GitHub, in a Reminders list. The Ledgerdemain menu bar app syncs in the
+background, and its settings window sets up where to read issues from. These
+commands do the same by hand.
 
 commands:
-  token           check a Gitea token and store it in the keychain
   status          show the version, settings, last sync and issues per repo
   show            print every waiting issue
   sync            update Reminders to match the issues
   sync --dry-run  print what sync would change, without changing anything
+  token [SERVER]  check a Gitea token and store it in the keychain
+  sign-in         sign in to GitHub and store the sign-in in the keychain
   --version       print the version
 
-Settings come from \(Config.defaultPath()) (or $LEDGERDEMAIN_CONFIG),
-which must set server to your Gitea server's address and label to the label.
+Settings come from \(Config.defaultPath()) (or $LEDGERDEMAIN_CONFIG).
 """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
@@ -42,6 +43,7 @@ func runCLI(_ arguments: [String]) -> Never {
     var configArg: String?
     var dryRun = false
     var command: String?
+    var server: String?
     while !args.isEmpty {
         let arg = args.removeFirst()
         switch arg {
@@ -56,9 +58,11 @@ func runCLI(_ arguments: [String]) -> Never {
             configArg = args.removeFirst()
         case "--dry-run", "-n":
             dryRun = true
-        case "token", "status", "show", "sync":
+        case "token", "sign-in", "status", "show", "sync":
             guard command == nil else { fail("one command at a time\n\(usage)", code: 2) }
             command = arg
+        case _ where command == "token" && server == nil && !arg.hasPrefix("-"):
+            server = arg
         default:
             fail("unknown argument \(arg)\n\(usage)", code: 2)
         }
@@ -69,14 +73,16 @@ func runCLI(_ arguments: [String]) -> Never {
 
     switch command {
     case "token":
-        storeToken(paths)
+        storeToken(paths, server: server)
+    case "sign-in":
+        signIn(paths)
     case "status":
         status(paths)
     case "show":
         show(paths)
     default:
         #if canImport(EventKit)
-        let record = runSync(paths, tokens: TokenStore(), dryRun: dryRun, say: { print($0) }, warn: warn)
+        let record = runSync(paths, credentials: Credentials(), dryRun: dryRun, say: { print($0) }, warn: warn)
         if let error = record.error { fail(error) }
         print("\(localTime(record.date)) \(dryRun ? "dry run: " : "")\(plural(record.changes, "change")); \(record.outcome)")
         #else
@@ -88,20 +94,25 @@ func runCLI(_ arguments: [String]) -> Never {
 
 /// Reads a token without echoing it, checks that it can read issues, and
 /// stores it. From a pipe, it reads one line.
-private func storeToken(_ paths: Paths) {
+private func storeToken(_ paths: Paths, server: String?) {
     #if canImport(Security)
     do {
-        let (server, label) = try paths.loadConfig().required(paths)
+        let gitea = try paths.loadConfig().sources.filter { $0.service == .gitea }
+        let matches = server.map { name in gitea.filter { $0.name == Source.name(of: name) || $0.server == name } } ?? gitea
+        guard let source = matches.first, matches.count == 1 else {
+            if gitea.isEmpty { fail("no Gitea source is set up in \(paths.config)") }
+            fail("name the server: \(gitea.map(\.name).joined(separator: ", "))", code: 2)
+        }
         let input: String?
         if isatty(STDIN_FILENO) == 1 {
-            input = getpass("Token for \(server) (not shown): ").map { String(cString: $0) }
+            input = getpass("Token for \(source.server) (not shown): ").map { String(cString: $0) }
         } else {
             input = readLine()
         }
         let token = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if token.isEmpty { fail("no token given") }
-        let issues = try GiteaClient(server: server, label: label, token: token).waitingIssues()
-        try TokenStore.save(token, for: server)
+        let issues = try GiteaClient(server: source.server, label: source.label, token: token).waitingIssues()
+        try TokenStore.save(token, for: source.server)
         print("Stored in the keychain. \(Summary(issues).headline).")
     } catch {
         fail(error.localizedDescription)
@@ -111,11 +122,49 @@ private func storeToken(_ paths: Paths) {
     #endif
 }
 
-/// The waiting issues in the order `GiteaClient` sorts them, by repo.
-private func issuesByRepo(_ issues: [GiteaIssue]) -> [(repo: String, issues: [GiteaIssue])] {
-    var groups: [(repo: String, issues: [GiteaIssue])] = []
+/// Signs in to GitHub with the device flow and stores the sign-in.
+private func signIn(_ paths: Paths) {
+    #if canImport(Security)
+    do {
+        let config = try paths.loadConfig()
+        let signIn = GitHubSignIn()
+        let code = try signIn.start()
+        print("Enter this code at \(code.verificationURL): \(code.userCode)")
+        print("Waiting for GitHub…")
+        var interval = code.interval
+        while true {
+            if Date() > code.expires { throw GitHubSignIn.Failure.expired }
+            sleep(UInt32(interval))
+            switch try signIn.poll(code, interval: interval) {
+            case .waiting(let next):
+                interval = next
+            case .signedIn(let token):
+                try TokenStore.save(token.stored, for: Source.gitHubServer)
+                if let source = config.sources.first(where: { $0.service == .github }) {
+                    let issues = try GitHubClient(label: source.label, token: token.access).waitingIssues()
+                    print("Signed in. \(Summary(issues).headline).")
+                } else {
+                    print("Signed in. Add GitHub as a source in \(paths.config) or in Ledgerdemain's settings.")
+                }
+                if !GitHubApp.installURL.isEmpty {
+                    print("Ledgerdemain sees repos where its app is installed: \(GitHubApp.installURL)")
+                }
+                return
+            }
+        }
+    } catch {
+        fail(error.localizedDescription)
+    }
+    #else
+    fail("sign-in needs macOS (the keychain)")
+    #endif
+}
+
+/// The waiting issues by repo, in the order the clients sort them.
+private func issuesByRepo(_ issues: [RemoteIssue], withServer: Bool = true) -> [(repo: String, issues: [RemoteIssue])] {
+    var groups: [(repo: String, issues: [RemoteIssue])] = []
     for issue in issues {
-        let repo = "\(issue.ref.owner)/\(issue.ref.repo)"
+        let repo = (withServer ? "\(issue.ref.server)/" : "") + "\(issue.ref.owner)/\(issue.ref.repo)"
         if groups.last?.repo == repo { groups[groups.count - 1].issues.append(issue) } else { groups.append((repo, [issue])) }
     }
     return groups
@@ -130,8 +179,11 @@ private func status(_ paths: Paths) {
         fail("\(paths.config): \(error.localizedDescription)")
     }
     print("config     \(paths.config)\(FileManager.default.fileExists(atPath: paths.config) ? "" : " (none)")")
-    print("server     \(config.server ?? "not set")\(config.exclude.isEmpty ? "" : " (skipping \(config.exclude.joined(separator: ", ")))")")
-    print("label      \(config.label ?? "not set")")
+    for source in config.sources {
+        let skipping = source.exclude.isEmpty ? "" : ", skipping \(source.exclude.joined(separator: ", "))"
+        print("source     \(source.service.title) \(source.name), label \(source.label)\(skipping)")
+    }
+    if config.sources.isEmpty { print("source     none") }
     print("list       \(config.list)")
     #if canImport(EventKit)
     print("reminders  \(RemindersStore.accessDescription())")
@@ -143,35 +195,47 @@ private func status(_ paths: Paths) {
         print("last sync  never")
     }
     do {
-        let groups = issuesByRepo(try loadIssues(try makeClient(config, paths, TokenStore()), config))
-        print("issues     \(Summary(groups.flatMap(\.issues)).headline)")
-        let width = groups.map(\.repo.count).max() ?? 0
-        for group in groups {
-            print("  \(group.repo.padding(toLength: width, withPad: " ", startingAt: 0))  \(group.issues.count)")
+        var failed = false
+        for read in try readSources(config, Credentials()) {
+            if let error = read.error {
+                print("\(read.source.name): \(error.localizedDescription)")
+                failed = true
+                continue
+            }
+            let groups = issuesByRepo(read.issues, withServer: false)
+            print("\(read.source.name): \(Summary(read.issues).headline)")
+            let width = groups.map(\.repo.count).max() ?? 0
+            for group in groups {
+                print("  \(group.repo.padding(toLength: width, withPad: " ", startingAt: 0))  \(group.issues.count)")
+            }
         }
+        if failed { exit(1) }
     } catch {
         fail(error.localizedDescription)
     }
 }
 
 private func show(_ paths: Paths) {
-    let issues: [GiteaIssue], label: String
+    let reads: [SourceRead]
     do {
-        let config = try paths.loadConfig()
-        let client = try makeClient(config, paths, TokenStore())
-        issues = try loadIssues(client, config)
-        label = client.label
+        reads = try readSources(try paths.loadConfig(), Credentials())
     } catch {
         fail(error.localizedDescription)
     }
+    let issues = reads.flatMap(\.issues)
     if issues.isEmpty { print(Summary(issues).headline) }
-    for (index, group) in issuesByRepo(issues).enumerated() {
-        if index > 0 { print("") }
-        print(group.repo)
-        for issue in group.issues {
-            let others = issue.labels(besides: label)
-            print("  #\(issue.ref.number) \(issue.title)\(others.isEmpty ? "" : " [\(others.joined(separator: ", "))]")")
-            print("      \(issue.url)")
+    var index = 0
+    for read in reads {
+        for group in issuesByRepo(read.issues) {
+            if index > 0 { print("") }
+            index += 1
+            print(group.repo)
+            for issue in group.issues {
+                let others = issue.labels(besides: read.source.label)
+                print("  #\(issue.ref.number) \(issue.title)\(others.isEmpty ? "" : " [\(others.joined(separator: ", "))]")")
+                print("      \(issue.url)")
+            }
         }
     }
+    if let error = errorText(reads) { fail(error) }
 }

@@ -1,8 +1,10 @@
+<p align="center"><img src="Resources/AppIcon.png" width="128" alt="Ledgerdemain icon: a checklist on a charcoal tile"></p>
+
 # Ledgerdemain
 
-A small macOS menu bar app that keeps the Gitea issues waiting on you in Reminders.
+A small macOS menu bar app that keeps the issues waiting on you in Reminders.
 
-Ledgerdemain asks your Gitea server for the open issues with a label you choose, such as `waiting-on-me`, in every repo you can see. Each becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <issue title>`, with a link to the issue in its notes. When the issue is closed or loses the label, its reminder is completed.
+Ledgerdemain reads the open issues with a label you choose, such as `waiting-on-me`, from GitHub and from Gitea servers. Each becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <issue title>`, with a link to the issue in its notes. When the issue is closed or loses the label, its reminder is completed. Ledgerdemain only reads; it never changes an issue.
 
 ## Install
 
@@ -20,75 +22,65 @@ To build from source instead (needs the Xcode Command Line Tools), run `make bui
 
 ## Set up
 
-1. Copy [config.example.toml](config.example.toml) to `~/.config/ledgerdemain/config.toml` and set `server` to your Gitea server's address and `label` to the label that marks an issue as waiting on you. Your Mac must trust the server's certificate.
+1. Open Ledgerdemain. Its settings window opens the first time. Add where to read issues from, with the label that marks an issue as waiting on you:
 
-2. In Gitea, under **Settings > Applications**, generate a token for all repositories (public, private and limited) with one permission, **issue: Read**. Store it in the keychain; it is checked first:
+   - **GitHub:** choose **Sign In with GitHub**. Ledgerdemain copies a short code and opens GitHub, where you enter it and authorize the app. Then [install the Ledgerdemain GitHub App](https://github.com/apps/ledgerdemain-reminders/installations/new) (the window links to it too) on your account and on each organization whose issues it should read. The app may only read issues.
+   - **Gitea:** enter the server's address. Under **Make a Token…**, generate a token for all repositories with one permission, **issue: Read**, and paste it. Your Mac must trust the server's certificate.
 
-   ```sh
-   ledgerdemain token
-   ```
+   Ledgerdemain checks each source before it adds it and shows how many issues it found. The sign-ins are kept in your login keychain.
 
-3. See what Ledgerdemain finds, and preview the first sync:
+2. Allow access to Reminders when asked, and to the local network if a Gitea server is on yours. If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security**, under **Reminders** and **Local Network**.
 
-   ```sh
-   ledgerdemain show
-   ledgerdemain sync --dry-run
-   ```
+3. Turn on **Open at Login** in its menu.
 
-4. Open the app, and allow access to Reminders and to the local network when asked:
+The app syncs when it opens and every 5 minutes. Its menu shows how many issues are waiting and when it last synced, with **Sync Now**, **Open Reminders** and **Settings…**. If a sync fails, hold the pointer over **Sync failed** for the reason; a source that can't be read doesn't stop the others. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
 
-   ```sh
-   open -a Ledgerdemain
-   ```
-
-   If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security**, under **Reminders** and **Local Network**.
-
-5. Turn on **Open at Login** in its menu.
-
-The app syncs when it opens and every 5 minutes. Its menu shows how many issues are waiting and when it last synced, with **Sync Now** and **Open Reminders**. If a sync fails, hold the pointer over **Sync failed** for the reason. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
-
-After an update, macOS asks whether Ledgerdemain may use its token, because each version counts as a new app without a Developer ID signature. Choose **Always Allow**. If you choose **Deny**, the app doesn't ask again until you choose **Sync Now** or reopen it.
+After an update, macOS asks whether Ledgerdemain may use its sign-ins, because each version counts as a new app without a Developer ID signature. Choose **Always Allow**. If you choose **Deny**, the app doesn't ask again until you choose **Sync Now** or reopen it.
 
 ### Moving from 0.2
 
-Versions before 0.3 read `ledger.md` files in your repos. Replace `roots` in the config file with `server` and `label`, and store a token. The first sync completes the reminders made from ledgers and creates new ones from the issues, including for issues whose old reminder you had already completed.
+Versions before 0.4 read `ledger.md` files in your repos. Open the settings and add a source; the old `roots` setting is gone. The first sync completes the reminders made from ledgers and creates new ones from the issues, including for issues whose old reminder you had already completed.
 
 ## Command line
 
 ```
-ledgerdemain token           # check a Gitea token and store it in the keychain
-ledgerdemain status          # version, settings, Reminders access, last sync, issues per repo
+ledgerdemain status          # version, sources, Reminders access, last sync, issues per repo
 ledgerdemain show            # every waiting issue
 ledgerdemain sync            # update Reminders to match the issues
 ledgerdemain sync --dry-run  # print what sync would change
+ledgerdemain token [SERVER]  # check a Gitea token and store it in the keychain
+ledgerdemain sign-in         # sign in to GitHub and store the sign-in in the keychain
 ```
 
 Run from a terminal, `sync` uses the terminal app's Reminders access, not the app's.
 
 ## Settings
 
-`~/.config/ledgerdemain/config.toml`:
+The settings window writes `~/.config/ledgerdemain/config.toml`, which you can also edit (see [config.example.toml](config.example.toml)). The window rewrites the file, without your comments.
 
 ```toml
-server = "https://gitea.example.com"  # your Gitea server (required)
-label = "waiting-on-me"               # sync open issues with this label (required)
-exclude = ["sandbox"]                 # repos to skip, as "repo" or "owner/repo"
-list = "ledgerdemain"                 # the Reminders list
+list = "ledgerdemain"                  # the Reminders list
+
+[[source]]
+service = "gitea"                      # "gitea" or "github"
+server = "https://gitea.example.com"   # Gitea only
+label = "waiting-on-me"                # sync open issues with this label
+exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo"
 ```
 
 `--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file (the app reads only the default path). Changes apply at the next sync.
 
 ## How it syncs
 
-- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`. Other reminders are never touched, and moving a reminder to another list is fine.
+- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched, and moving a reminder to another list is fine.
 - The issue's other labels are added to the reminder's notes as hashtags (`#decide`). Other apps can't set Reminders' own tags or sections.
-- Completing a reminder yourself is respected: it stays completed while the issue is still waiting. It doesn't close the issue; Ledgerdemain only reads from Gitea.
+- Completing a reminder yourself is respected: it stays completed while the issue is still waiting. It doesn't close the issue; Ledgerdemain only reads.
 - When an issue stops waiting, its reminder's notes get the line "No longer waiting on you." If the issue is reopened or labeled again, the reminder comes back.
-- A reminder is completed only after Ledgerdemain has looked at that issue and found it closed, unlabeled or moved. If the server can't be reached, the token is refused, or an issue or repo can't be found, reminders are left as they are. So are those of excluded repos and of another server, if you change `server`. Changing `label` completes the reminders of issues without the new one.
+- A reminder is completed only after Ledgerdemain has looked at that issue and found it closed, unlabeled or moved. If the server can't be reached, the token is refused, or an issue or repo can't be found, reminders are left as they are. So are those of excluded repos and of a source you remove. Changing a source's label completes the reminders of issues without the new one.
 
 ## Uninstall
 
-`brew uninstall --cask --zap ledgerdemain` also removes the settings and logs. The token stays in the keychain; remove it with `security delete-generic-password -s me.sheatsley.ledgerdemain`, and delete it in Gitea.
+`brew uninstall --cask --zap ledgerdemain` also removes the settings and logs. Remove the sources in the settings first, which deletes their sign-ins from the keychain; otherwise remove them with `security delete-generic-password -s me.sheatsley.ledgerdemain`, once for each source. Delete Gitea tokens in Gitea, and uninstall the GitHub App on GitHub.
 
 ## License
 

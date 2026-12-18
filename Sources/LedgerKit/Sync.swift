@@ -18,7 +18,7 @@ public struct DesiredReminder: Equatable {
     /// repo's issues sort together in the list. The notes hold the link to
     /// the issue, then its other labels as hashtags (`#decide`); EventKit
     /// can't set real Reminders tags.
-    public init(_ issue: GiteaIssue, label: String, list: String) {
+    public init(_ issue: RemoteIssue, label: String, list: String) {
         let tags = issue.labels(besides: label).map { "#" + $0.filter { !$0.isWhitespace && $0 != "#" } }.filter { $0 != "#" }
         self.init(key: issue.ref.key, list: list, title: "\(issue.ref.repo): \(issue.title)",
                   notes: issue.url + (tags.isEmpty ? "" : "\n\n" + tags.joined(separator: " ")))
@@ -69,7 +69,7 @@ public enum SyncAction: Equatable {
 /// when its own issue says so, so a search that comes back short (a token
 /// with less access, say) completes nothing. Excluded repos, and servers other
 /// than `server`, are left alone.
-public func issuesToLookUp(on server: String, waiting: [GiteaIssue], existing: [ExistingReminder], exclude: [String]) -> [IssueRef] {
+public func issuesToLookUp(on server: String, waiting: [RemoteIssue], existing: [ExistingReminder], exclude: [String]) -> [IssueRef] {
     let found = Set(waiting.map(\.ref))
     var seen = Set<IssueRef>()
     return existing.compactMap { reminder in
@@ -92,7 +92,7 @@ public func isExcluded(_ ref: IssueRef, _ exclude: [String]) -> Bool {
 ///   completed and marked. One that the user had already completed is only marked.
 /// - A marked reminder whose issue is waiting again is reopened. One that
 ///   the user completed while its issue is still waiting stays completed.
-/// - Open reminders made from ledger files (before 0.3) are completed, but
+/// - Open reminders made from ledger files (before 0.4) are completed, but
 ///   only once at least one issue was found, so a server with nothing to show
 ///   can't clear the list.
 /// - Reminders ledgerdemain did not create are never passed in, so never
