@@ -6,6 +6,12 @@ A small macOS menu bar app that keeps the issues waiting on you in Reminders.
 
 Ledgerdemain reads the open issues with a label you choose, such as `waiting-on-me`, from GitHub and from Gitea servers. Each becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <issue title>`, with a link to the issue in its notes. When the issue is closed or loses the label, its reminder is completed. Ledgerdemain only reads; it never changes an issue.
 
+<p align="center">
+  <img src="docs/images/menu.png" alt="Ledgerdemain's menu in the macOS menu bar" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/images/about.png" alt="Ledgerdemain's About window" width="240">
+</p>
+
 ## Install
 
 Apple silicon, macOS 14 or later.
