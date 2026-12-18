@@ -27,6 +27,8 @@ final class SettingsModel: ObservableObject {
     @Published var server = ""
     @Published var token = ""
     @Published var label = ""
+    /// The server of the source being edited, or nil when adding.
+    @Published var editing: String?
 
     private let paths: Paths
     private var config = Config()
@@ -65,6 +67,29 @@ final class SettingsModel: ObservableObject {
         (try? Source.checkServer(server)).flatMap { URL(string: $0 + "/user/settings/applications") }
     }
 
+    /// Fills the form with a source to change it. Its token stays unless a
+    /// new one is pasted.
+    func edit(_ source: Source) {
+        cancel()
+        editing = source.server
+        service = source.service
+        server = source.service == .gitea ? source.server : ""
+        token = ""
+        label = source.label
+    }
+
+    /// Leaves editing and empties the form.
+    func stopEditing() {
+        cancel()
+        editing = nil
+        server = ""
+        token = ""
+        label = ""
+    }
+
+    /// The source being edited.
+    var edited: Source? { editing.flatMap { old in sources.first { $0.server == old } } }
+
     func add() {
         let label: String, server: String
         do {
@@ -74,22 +99,43 @@ final class SettingsModel: ObservableObject {
             phase = .failed(error.localizedDescription)
             return
         }
-        if sources.contains(where: { $0.server == server }) {
-            phase = .failed("\(Source.name(of: server)) is set up already. Remove it first to change it.")
+        if server != editing, sources.contains(where: { $0.server == server }) {
+            phase = .failed("\(Source.name(of: server)) is set up already. Edit that one instead.")
             return
         }
-        let source = Source(service: service, server: server, label: label)
+        let old = edited
+        let source = Source(service: service, server: server, label: label, exclude: old?.exclude ?? [])
         attempt += 1
         let current = attempt
+        let token = self.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let old, token.isEmpty || old.service == .github {
+            // Keep the stored sign-in
+            phase = .checking
+            background(current) {
+                let stored = try TokenStore().token(for: old.server)
+                guard old.service == .github else {
+                    return try self.check(source, replacing: old, stored: stored, access: stored)
+                }
+                guard var signIn = GitHubToken(stored: stored) else {
+                    throw TokenError.keychain("the stored GitHub sign-in can't be read. Remove GitHub and add it again")
+                }
+                if signIn.needsRefresh() {
+                    // Renewing retires the old token: keep the new one at once
+                    signIn = try GitHubSignIn().refresh(signIn)
+                    try TokenStore.save(signIn.stored, for: old.server)
+                }
+                return try self.check(source, replacing: old, stored: signIn.stored, access: signIn.access)
+            }
+            return
+        }
         switch service {
         case .gitea:
-            let token = self.token.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !token.isEmpty else {
                 phase = .failed("Paste the token from Gitea.")
                 return
             }
             phase = .checking
-            background(current) { try self.check(source, stored: token, access: token) }
+            background(current) { try self.check(source, replacing: old, stored: token, access: token) }
         case .github:
             phase = .checking
             background(current) {
@@ -115,21 +161,28 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    /// Reads the source once with the new sign-in, then keeps both. Runs in
-    /// the background; returns the line to show.
-    private func check(_ source: Source, stored: String, access: String) throws -> String? {
+    /// Reads the source once with the sign-in, then keeps both, in place of
+    /// `old` when editing. Runs in the background; returns the line to show.
+    private func check(_ source: Source, replacing old: Source? = nil, stored: String, access: String) throws -> String? {
         let client: IssueSource = source.service == .gitea
             ? GiteaClient(server: source.server, label: source.label, token: access)
             : GitHubClient(label: source.label, token: access)
         let summary = Summary(try client.waitingIssues())
         try TokenStore.save(stored, for: source.server)
+        if let old, old.server != source.server { try? TokenStore.delete(for: old.server) }
         DispatchQueue.main.async {
-            self.config.sources.append(source)
+            if let old, let index = self.config.sources.firstIndex(where: { $0.server == old.server }) {
+                self.config.sources[index] = source
+            } else {
+                self.config.sources.append(source)
+            }
             self.save()
+            self.editing = nil
             self.server = ""
             self.token = ""
         }
-        return "Added \(source.name): \(summary.headline.prefix(1).lowercased() + summary.headline.dropFirst())."
+        let found = summary.headline.prefix(1).lowercased() + summary.headline.dropFirst()
+        return "\(old == nil ? "Added" : "Saved") \(source.name): \(found)."
     }
 
     /// Copies the code and opens the page where it is entered.
@@ -145,6 +198,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func remove(_ source: Source) {
+        if editing == source.server { stopEditing() }
         config.sources.removeAll { $0.server == source.server }
         try? TokenStore.delete(for: source.server)
         save()
@@ -209,6 +263,7 @@ struct SettingsView: View {
                         Text("Issues labeled \(source.label)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button("Edit") { model.edit(source) }.disabled(model.isBusy || model.editing == source.server)
                     Button("Remove") { model.remove(source) }.disabled(model.isBusy)
                 }
             }
@@ -221,21 +276,29 @@ struct SettingsView: View {
     }
 
     private var addSection: some View {
-        Section("Add") {
+        Section(model.edited.map { "Edit \($0.service == .github ? "GitHub" : $0.name)" } ?? "Add") {
             Picker("Service", selection: $model.service) {
                 ForEach(Source.Service.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .disabled(model.isBusy)
+            .disabled(model.isBusy || model.editing != nil)
 
             if model.service == .gitea {
                 TextField("Server", text: $model.server, prompt: Text("https://gitea.example.com"))
-                SecureField("Token", text: $model.token)
+                SecureField("Token", text: $model.token,
+                            prompt: model.editing == nil ? nil : Text("Leave empty to keep the current one"))
                 HStack {
                     Text("Make a token for all repositories with one permission, issue: Read.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let page = model.tokenPage { Link("Make a Token…", destination: page).font(.caption) }
                 }
+                if model.editing != nil {
+                    Text("A new server makes new reminders; the old server’s reminders are left as they are.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else if model.editing != nil {
+                Text("GitHub keeps its sign-in. To sign in again, remove GitHub and add it.")
+                    .font(.caption).foregroundStyle(.secondary)
             } else if model.hasGitHub {
                 Text("GitHub is set up already.").foregroundStyle(.secondary)
             } else if !GitHubApp.isConfigured {
@@ -253,10 +316,20 @@ struct SettingsView: View {
             status
             HStack {
                 Spacer()
-                if model.isBusy { Button("Cancel") { model.cancel() } }
-                Button(model.service == .gitea ? "Check and Add" : "Sign In with GitHub") { model.add() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(model.isBusy || (model.service == .github && (model.hasGitHub || !GitHubApp.isConfigured)))
+                if model.isBusy {
+                    Button("Cancel") { model.cancel() }
+                } else if model.editing != nil {
+                    Button("Cancel") { model.stopEditing() }
+                }
+                if model.editing != nil {
+                    Button("Check and Save") { model.add() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.isBusy)
+                } else {
+                    Button(model.service == .gitea ? "Check and Add" : "Sign In with GitHub") { model.add() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.isBusy || (model.service == .github && (model.hasGitHub || !GitHubApp.isConfigured)))
+                }
             }
         }
     }
