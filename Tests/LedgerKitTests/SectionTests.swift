@@ -141,3 +141,61 @@ struct SectionTests {
         #expect(outcome.failure != nil)
     }
 }
+
+struct SectionOrderTests {
+    final class FakeOrder: SectionOrderStore {
+        var lists: [String: [ListSection]] = [:]
+        var saves = 0
+        var fails = false
+
+        func sections(inList name: String) throws -> [ListSection] { lists[name] ?? [] }
+
+        func orderSections(inList name: String, ids: [String]) throws {
+            if fails { throw CocoaError(.featureUnsupported) }
+            saves += 1
+            let byID = Dictionary(uniqueKeysWithValues: (lists[name] ?? []).map { ($0.id, $0) })
+            lists[name] = ids.compactMap { byID[$0] }
+        }
+    }
+
+    func sections(_ names: String...) -> [ListSection] {
+        names.enumerated().map { ListSection(id: "id\($0.offset)", name: $0.element) }
+    }
+
+    @Test func sortsLikeTheFinder() {
+        let names = sortedSections(sections("homelab", "Bad_advice", "gtok", "app10", "app9", "dnd_companion")).map(\.name)
+        #expect(names == ["app9", "app10", "Bad_advice", "dnd_companion", "gtok", "homelab"])
+    }
+
+    @Test func sameNamesKeepTheirOrder() {
+        #expect(sortedSections(sections("b", "a", "b")).map(\.id) == ["id1", "id0", "id2"])
+    }
+
+    @Test func sortsOnlyWhenNeeded() {
+        let store = FakeOrder()
+        store.lists["L"] = sections("switchboard", "homelab", "gtok")
+        #expect(sortSections(inList: "L", store: store) == SectionSort(sorted: ["gtok", "homelab", "switchboard"]))
+        #expect(store.lists["L"]?.map(\.name) == ["gtok", "homelab", "switchboard"])
+        #expect(sortSections(inList: "L", store: store) == SectionSort())
+        #expect(store.saves == 1, "a sorted list isn't saved again")
+        #expect(sortSections(inList: "missing", store: store) == SectionSort())
+    }
+
+    @Test func dryRunOnlyReads() {
+        let store = FakeOrder()
+        store.lists["L"] = sections("b", "a")
+        #expect(sortSections(inList: "L", store: store, apply: false) == SectionSort(sorted: ["a", "b"]))
+        #expect(store.saves == 0)
+        #expect(store.lists["L"]?.map(\.name) == ["b", "a"])
+    }
+
+    @Test func aFailureLeavesTheOrder() {
+        let store = FakeOrder()
+        store.lists["L"] = sections("b", "a")
+        store.fails = true
+        let result = sortSections(inList: "L", store: store)
+        #expect(result.sorted == nil)
+        #expect(result.failure != nil)
+        #expect(store.lists["L"]?.map(\.name) == ["b", "a"])
+    }
+}

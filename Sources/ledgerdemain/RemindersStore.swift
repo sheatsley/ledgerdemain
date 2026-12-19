@@ -33,6 +33,9 @@ final class RemindersStore {
     /// True when this macOS has the parts of ReminderKit that sections need.
     static var sectionsAvailable: Bool { LDRSections.isAvailable }
 
+    /// True when this macOS can also order sections.
+    static var sectionOrderAvailable: Bool { LDRSections.canOrderSections }
+
     static func url(forKey key: String) -> URL? {
         URL(string: urlPrefix + (key.addingPercentEncoding(withAllowedCharacters: keyCharacters) ?? key))
     }
@@ -177,6 +180,17 @@ extension RemindersStore: SectionStore {
     func place(reminder handle: String, inSection name: String) throws {
         guard let list = reminders[handle]?.calendar?.calendarIdentifier else { throw Failure.notFound }
         try LDRSections.assignReminder(handle, toSection: name, inList: list)
+    }
+}
+extension RemindersStore: SectionOrderStore {
+    func sections(inList name: String) throws -> [ListSection] {
+        guard let list = store.calendars(for: .reminder).first(where: { $0.title == name }) else { return [] }
+        return try LDRSections.sections(inList: list.calendarIdentifier).map { ListSection(id: $0.identifier, name: $0.name) }
+    }
+
+    func orderSections(inList name: String, ids: [String]) throws {
+        guard let list = store.calendars(for: .reminder).first(where: { $0.title == name }) else { throw Failure.notFound }
+        try LDRSections.orderSections(inList: list.calendarIdentifier, identifiers: ids)
     }
 }
 #endif

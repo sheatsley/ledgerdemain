@@ -187,7 +187,7 @@ private func status(_ paths: Paths) {
     print("list       \(config.list)")
     #if canImport(EventKit)
     print("reminders  \(RemindersStore.accessDescription())")
-    print("sections   \(RemindersStore.sectionsAvailable ? "one per repo (Apple's private ReminderKit)" : "unavailable on this macOS; reminders are titled <repo>: <issue title>")")
+    print("sections   \(RemindersStore.sectionsAvailable ? "one per repo\(RemindersStore.sectionOrderAvailable ? ", A to Z" : "") (Apple's private ReminderKit)" : "unavailable on this macOS; reminders are titled <repo>: <issue title>")")
     #endif
     if let last = SyncRecord.load(path: paths.state) {
         let outcome = last.error.map { "failed: \($0)" } ?? "\(plural(last.changes, "change")); \(last.outcome)"

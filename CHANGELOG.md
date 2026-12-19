@@ -13,9 +13,10 @@ All notable changes to this project are documented here. The format follows
   ReminderKit framework for them, which a macOS update can change. The first
   sync also moves the reminders made before into their sections, and every
   sync moves a reminder that was moved to another section, or out of one,
-  back to its repo's section, so the list mirrors the issues. Where
-  ReminderKit doesn't offer what is needed, or a move fails, reminders stay
-  in the list as before, titled `<repo>: <issue title>`.
+  back to its repo's section, so the list mirrors the issues. The sections
+  are kept in alphabetical order. Where ReminderKit doesn't offer what is
+  needed, or a move fails, reminders stay in the list as before, titled
+  `<repo>: <issue title>`.
   `ledgerdemain status` shows whether sections are available.
 
 ### Changed

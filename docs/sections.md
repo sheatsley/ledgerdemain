@@ -15,12 +15,13 @@ ReminderKit is private: any macOS release can change it. Ledgerdemain loads it a
    - A reminder made in this sync is put there right away.
    - Any other is checked first. One already in its section is left alone; one in another section, or in none, is moved there.
    - A reminder still titled `<repo>: …` loses the prefix once it is in its section.
-3. If a step fails, that reminder and the rest stay as they are (a reminder not placed yet keeps its prefix), and the next sync tries again. The failure is in the log (or printed by `ledgerdemain sync`).
+3. The list's sections are put in alphabetical order (ignoring case, numbers by value, as the Finder sorts), which also puts a section made in this sync in its place. The order is saved only when it is out of order, so a sorted list is left alone.
+4. If a step fails, that reminder and the rest stay as they are (a reminder not placed yet keeps its prefix), and the next sync tries again. The failure is in the log (or printed by `ledgerdemain sync`).
 
-The list mirrors the issues: if you move a reminder to another section, or out of one, the next sync moves it back (the log says `moved <key> back to its section`). The first sync with sections moves the reminders made before into their sections the same way.
+The list mirrors the issues: if you move a reminder to another section, or out of one, the next sync moves it back (the log says `moved <key> back to its section`), and if you reorder the sections, the next sync sorts them again (`sorted sections: …`). Failing to sort leaves the order as it is, with a warning, and doesn't affect the rest. The first sync with sections moves the reminders made before into their sections the same way.
 
 Deleting a section in Reminders deletes the reminders in it; Ledgerdemain never deletes sections.
 
 ## After a macOS update
 
-`ledgerdemain status` says whether sections are available. If they stop working, `scripts/rkspike.m` tries the same calls on their own, on a scratch list (`ledgerdemain-spike`); how to build and run it is at its top. It prints which step fails.
+`ledgerdemain status` says whether sections are available. If they stop working, `scripts/rkspike.m` tries the same calls on their own, on a scratch list (`ledgerdemain-spike`); how to build and run it is at its top. It prints which step fails. `scripts/rksort.m` does the same for ordering sections.

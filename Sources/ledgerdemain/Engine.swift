@@ -145,7 +145,7 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
         // Reminders mirror the issues: put each open one in its repo's
         // section, or back there if it was moved. Without ReminderKit they
         // stay as they are
-        var placed = 0
+        var sectionChanges = 0
         if RemindersStore.sectionsAvailable {
             let created = Set(actions.compactMap { action -> String? in
                 if case .create(let want) = action { return want.key }
@@ -158,12 +158,25 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
             for key in outcome.placed { say(dryRun ? "would put \(key) in section \(sections[key] ?? "")" : "put \(key) in its section") }
             for key in outcome.movedBack { say(dryRun ? "would move \(key) back to section \(sections[key] ?? "")" : "moved \(key) back to its section") }
             if !dryRun { try store.retitle(outcome.retitled) }
-            placed = outcome.changes
+            sectionChanges = outcome.changes
             if let failure = outcome.failure {
                 warn("sections: \(failure); the rest stay where they are until the next sync")
             }
+
+            // Then keep the sections in alphabetical order, which also puts
+            // any section made in this sync in its place
+            if RemindersStore.sectionOrderAvailable {
+                let sort = sortSections(inList: config.list, store: store, apply: !dryRun)
+                if let sorted = sort.sorted {
+                    say("\(dryRun ? "would sort" : "sorted") sections: \(sorted.joined(separator: ", "))")
+                    sectionChanges += 1
+                }
+                if let failure = sort.failure {
+                    warn("section order: \(failure); the order stays as it is until the next sync")
+                }
+            }
         }
-        return finish(changes: actions.count + placed, error: errorText(reads))
+        return finish(changes: actions.count + sectionChanges, error: errorText(reads))
     } catch {
         return finish(error: error.localizedDescription)
     }

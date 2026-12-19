@@ -27,6 +27,8 @@
 - (NSObject *)sectionsContextChangeItem;
 - (NSObject *)addListSectionWithDisplayName:(NSString *)name toListSectionContextChangeItem:(NSObject *)item;
 - (void)setUnsavedMembershipsOfRemindersInSections:(NSObject *)memberships;
+- (void)setUnsavedSectionIDsOrdering:(NSArray *)ordering;
+- (void)setShouldUpdateSectionsOrdering:(BOOL)update;
 - (BOOL)saveSynchronouslyWithError:(NSError **)error;
 @end
 
@@ -126,6 +128,61 @@ static NSString *LDRSectionName(NSString *reminderIdentifier, NSError **failure)
     return nil;
 }
 
+static NSArray<LDRSection *> *LDRListSections(NSString *listIdentifier, NSError **failure) {
+    if (!LDRSections.isAvailable) { *failure = LDRError(@"ReminderKit sections are unavailable on this macOS", nil); return nil; }
+    NSObject *listID = LDRObjectID(@"REMList", listIdentifier);
+    if (!listID) { *failure = LDRError(@"identifier is not a UUID", nil); return nil; }
+    NSError *err = nil;
+    NSObject *store = [RK(@"REMStore") initUserInteractive:YES];
+    NSObject *view = [RK(@"REMListSectionsDataView") initWithStore:store];
+    NSObject *list = [store fetchListWithObjectID:listID error:&err];
+    if (!list) { *failure = LDRError(@"list not found", err); return nil; }
+    NSArray *sections = [view fetchListSectionsInList:list error:&err];
+    if (!sections) { *failure = LDRError(@"could not read sections", err); return nil; }
+    NSMutableArray<LDRSection *> *result = [NSMutableArray array];
+    for (NSObject *section in sections) {
+        NSString *uuid = [[LDRObjectIDOf(section) uuid] UUIDString];
+        if (!uuid) { *failure = LDRError(@"could not read a section's UUID", nil); return nil; }
+        [result addObject:[[LDRSection alloc] initWithIdentifier:uuid name:[section displayName] ?: @""]];
+    }
+    return result;
+}
+
+static NSError *LDROrder(NSString *listIdentifier, NSArray<NSString *> *identifiers) {
+    if (!LDRSections.canOrderSections) return LDRError(@"ordering sections is unavailable on this macOS", nil);
+    NSObject *listID = LDRObjectID(@"REMList", listIdentifier);
+    if (!listID) return LDRError(@"identifier is not a UUID", nil);
+    NSMutableArray *ordering = [NSMutableArray array];
+    for (NSString *identifier in identifiers) {
+        NSObject *sectionID = LDRObjectID(@"REMListSection", identifier);
+        if (!sectionID) return LDRError(@"section identifier is not a UUID", nil);
+        [ordering addObject:sectionID];
+    }
+    NSError *err = nil;
+    NSObject *store = [RK(@"REMStore") initUserInteractive:YES];
+    NSObject *list = [store fetchListWithObjectID:listID error:&err];
+    if (!list) return LDRError(@"list not found", err);
+    NSObject *request = [RK(@"REMSaveRequest") initWithStore:store];
+    NSObject *context = [[request updateList:list] sectionsContextChangeItem];
+    if (!context) return LDRError(@"list does not support sections", nil);
+    [context setUnsavedSectionIDsOrdering:ordering];
+    [context setShouldUpdateSectionsOrdering:YES];
+    if (![request saveSynchronouslyWithError:&err]) return LDRError(@"could not save the order of the sections", err);
+    return nil;
+}
+
+@implementation LDRSection
+
+- (instancetype)initWithIdentifier:(NSString *)identifier name:(NSString *)name {
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _name = [name copy];
+    }
+    return self;
+}
+
+@end
+
 @implementation LDRSections
 
 + (BOOL)isAvailable {
@@ -160,6 +217,38 @@ static NSString *LDRSectionName(NSString *reminderIdentifier, NSError **failure)
     NSError *failure = nil;
     @try {
         failure = LDRAssign(reminderIdentifier, name, listIdentifier);
+    } @catch (NSException *exception) {
+        failure = LDRError([NSString stringWithFormat:@"ReminderKit raised %@: %@", exception.name, exception.reason], nil);
+    }
+    if (failure && error) *error = failure;
+    return failure == nil;
+}
+
++ (BOOL)canOrderSections {
+    if (!LDRSections.isAvailable) return NO;
+    Class context = LDRClass(@"REMListSectionContextChangeItem");
+    return context
+        && [context instancesRespondToSelector:@selector(setUnsavedSectionIDsOrdering:)]
+        && [context instancesRespondToSelector:@selector(setShouldUpdateSectionsOrdering:)]
+        && [LDRClass(@"REMListSection") respondsToSelector:@selector(objectIDWithUUID:)];
+}
+
++ (nullable NSArray<LDRSection *> *)sectionsInList:(NSString *)listIdentifier error:(NSError **)error {
+    NSError *failure = nil;
+    NSArray<LDRSection *> *sections = nil;
+    @try {
+        sections = LDRListSections(listIdentifier, &failure);
+    } @catch (NSException *exception) {
+        failure = LDRError([NSString stringWithFormat:@"ReminderKit raised %@: %@", exception.name, exception.reason], nil);
+    }
+    if (!sections && error) *error = failure;
+    return sections;
+}
+
++ (BOOL)orderSectionsInList:(NSString *)listIdentifier identifiers:(NSArray<NSString *> *)identifiers error:(NSError **)error {
+    NSError *failure = nil;
+    @try {
+        failure = LDROrder(listIdentifier, identifiers);
     } @catch (NSException *exception) {
         failure = LDRError([NSString stringWithFormat:@"ReminderKit raised %@: %@", exception.name, exception.reason], nil);
     }

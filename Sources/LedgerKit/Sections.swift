@@ -101,3 +101,64 @@ public func placeInSections(_ placements: [SectionPlacement], store: SectionStor
     }
     return outcome
 }
+
+/// A section of the list, as Reminders shows it.
+public struct ListSection: Equatable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+/// Orders the sections of a list. A separate protocol from `SectionStore`,
+/// so a macOS that can't order sections still has them.
+public protocol SectionOrderStore {
+    /// The list's sections in the order Reminders shows them; none when the
+    /// list doesn't exist.
+    func sections(inList name: String) throws -> [ListSection]
+    /// Saves the order of the list's sections, by their IDs.
+    func orderSections(inList name: String, ids: [String]) throws
+}
+
+/// The sections sorted by name: A to Z, ignoring case, numbers by value
+/// (as the Finder sorts). Sections with the same name keep their order.
+public func sortedSections(_ sections: [ListSection]) -> [ListSection] {
+    sections.enumerated().sorted { a, b in
+        switch a.element.name.localizedStandardCompare(b.element.name) {
+        case .orderedAscending: return true
+        case .orderedDescending: return false
+        case .orderedSame: return a.offset < b.offset
+        }
+    }.map(\.element)
+}
+
+/// What sorting the sections did, or would do: the new order, by name, or
+/// nil when they were sorted already.
+public struct SectionSort: Equatable {
+    public var sorted: [String]?
+    public var failure: String?
+
+    public init(sorted: [String]? = nil, failure: String? = nil) {
+        self.sorted = sorted
+        self.failure = failure
+    }
+}
+
+/// Puts the list's sections in alphabetical order, saving only when they
+/// are out of it, so a sorted list is never touched. With `apply` false it
+/// only reads, and returns what it would do. A failure leaves the order as
+/// it is.
+public func sortSections(inList name: String, store: SectionOrderStore, apply: Bool = true) -> SectionSort {
+    do {
+        let sections = try store.sections(inList: name)
+        let sorted = sortedSections(sections)
+        guard sorted != sections else { return SectionSort() }
+        if apply { try store.orderSections(inList: name, ids: sorted.map(\.id)) }
+        return SectionSort(sorted: sorted.map(\.name))
+    } catch {
+        return SectionSort(failure: error.localizedDescription)
+    }
+}
