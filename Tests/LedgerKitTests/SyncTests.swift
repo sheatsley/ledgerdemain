@@ -23,7 +23,8 @@ struct SyncTests {
 
     @Test func reminderForIssue() {
         #expect(DesiredReminder(issue(3, "Pick `a` logo"), label: "waiting-on-me", list: "L")
-            == DesiredReminder(key: "g.example/me/gtok/3", list: "L", title: "gtok: Pick `a` logo", notes: "https://g.example/me/gtok/issues/3"))
+            == DesiredReminder(key: "g.example/me/gtok/3", list: "L", title: "gtok: Pick `a` logo", notes: "https://g.example/me/gtok/issues/3",
+                               section: "gtok", sectionTitle: "Pick `a` logo", link: "https://g.example/me/gtok/issues/3"))
         let tagged = DesiredReminder(issue(3, labels: ["waiting-on-me", "needs merge", "decide"]), label: "waiting-on-me", list: "L")
         #expect(tagged.notes == "https://g.example/me/gtok/issues/3\n\n#decide #needsmerge")
     }

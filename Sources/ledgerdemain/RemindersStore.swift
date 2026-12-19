@@ -4,12 +4,10 @@ import Foundation
 import LedgerKit
 
 /// Reads and writes the reminders ledgerdemain manages. A reminder is
-/// managed when its URL is `ledgerdemain://item/<key>`; every other
-/// reminder is ignored.
+/// managed when its URL is `ledgerdemain://item/<key>`, or, in the list from
+/// the settings, when the helper shortcut made it and a line of its notes is
+/// that address; every other reminder is ignored.
 final class RemindersStore {
-    static let urlPrefix = "ledgerdemain://item/"
-    private static let keyCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~/"))
-
     private let store = EKEventStore()
     private var reminders: [String: EKReminder] = [:]
 
@@ -27,12 +25,11 @@ final class RemindersStore {
     }
 
     static func url(forKey key: String) -> URL? {
-        URL(string: urlPrefix + (key.addingPercentEncoding(withAllowedCharacters: keyCharacters) ?? key))
+        ReminderAddress.string(forKey: key).flatMap(URL.init(string:))
     }
 
     static func key(from url: URL?) -> String? {
-        guard let s = url?.absoluteString, s.hasPrefix(urlPrefix) else { return nil }
-        return String(s.dropFirst(urlPrefix.count)).removingPercentEncoding
+        url.flatMap { ReminderAddress.key(from: $0.absoluteString) }
     }
 
     /// True when the user has refused Reminders access (or a policy has).
@@ -78,8 +75,33 @@ final class RemindersStore {
         if !granted { throw Failure.accessDenied }
     }
 
-    /// Every managed reminder, in any list, completed or not.
-    func managedReminders() -> [ExistingReminder] {
+    /// Every managed reminder, in any list, completed or not, and those the
+    /// helper shortcut made in `list` that have no URL yet.
+    func managedReminders(list: String) -> [ExistingReminder] {
+        var result: [ExistingReminder] = []
+        for reminder in allReminders() {
+            let handle = reminder.calendarItemIdentifier
+            if let key = Self.key(from: reminder.url) {
+                reminders[handle] = reminder
+                result.append(ExistingReminder(handle: handle, key: key, title: reminder.title ?? "",
+                                               notes: reminder.notes ?? "", isCompleted: reminder.isCompleted))
+            } else if let key = helperKey(reminder, list: list) {
+                reminders[handle] = reminder
+                result.append(ExistingReminder(handle: handle, key: key, title: reminder.title ?? "",
+                                               notes: ReminderAddress.notesWithoutAddress(reminder.notes ?? ""),
+                                               isCompleted: reminder.isCompleted, isClaimed: false))
+            }
+        }
+        return result
+    }
+
+    /// The key of a reminder the helper shortcut made in `list`, if it is one.
+    private func helperKey(_ reminder: EKReminder, list: String) -> String? {
+        guard reminder.calendar?.title == list, let notes = reminder.notes else { return nil }
+        return ReminderAddress.helperKey(notes: notes)
+    }
+
+    private func allReminders() -> [EKReminder] {
         let predicate = store.predicateForReminders(in: nil)
         let done = DispatchSemaphore(value: 0)
         var all: [EKReminder] = []
@@ -88,23 +110,44 @@ final class RemindersStore {
             done.signal()
         }
         done.wait()
-        var result: [ExistingReminder] = []
-        for reminder in all {
-            guard let key = Self.key(from: reminder.url) else { continue }
-            let handle = reminder.calendarItemIdentifier
-            reminders[handle] = reminder
-            result.append(ExistingReminder(handle: handle, key: key, title: reminder.title ?? "",
-                                           notes: reminder.notes ?? "", isCompleted: reminder.isCompleted))
-        }
-        return result
+        return all
     }
 
-    func apply(_ actions: [SyncAction]) throws {
+    /// What became of a reminder offered to the helper shortcut.
+    enum HelperOutcome {
+        case made
+        case notTried
+        /// It ran and failed, perhaps after making the reminder.
+        case failed
+    }
+
+    /// Applies the actions. `createInSection` is offered each new reminder
+    /// first; when the helper shortcut made it, the reminder is claimed
+    /// once EventKit sees it. Otherwise EventKit makes it, outside sections,
+    /// unless a failed run made it after all.
+    func apply(_ actions: [SyncAction], createInSection: (DesiredReminder) -> HelperOutcome = { _ in .notTried }) throws {
+        var madeElsewhere: [String: DesiredReminder] = [:]
         for action in actions {
             switch action {
+            case .claim(let handle, let key, let notes):
+                guard let reminder = reminders[handle] else { continue }
+                reminder.url = Self.url(forKey: key)
+                reminder.notes = notes.isEmpty ? nil : notes
+                try store.save(reminder, commit: false)
             case .create(let want):
+                let list = try calendar(named: want.list)
+                switch createInSection(want) {
+                case .made:
+                    madeElsewhere[want.key] = want
+                    continue
+                case .failed where helperMade(want):
+                    madeElsewhere[want.key] = want
+                    continue
+                case .failed, .notTried:
+                    break
+                }
                 let reminder = EKReminder(eventStore: store)
-                reminder.calendar = try calendar(named: want.list)
+                reminder.calendar = list
                 reminder.title = want.title
                 reminder.notes = want.notes.isEmpty ? nil : want.notes
                 reminder.url = Self.url(forKey: want.key)
@@ -128,6 +171,32 @@ final class RemindersStore {
             }
         }
         try store.commit()
+        if !madeElsewhere.isEmpty { try claim(madeElsewhere) }
+    }
+
+    /// True when the helper shortcut has made this reminder: it is in the
+    /// list, with no URL and its address in its notes.
+    private func helperMade(_ want: DesiredReminder) -> Bool {
+        allReminders().contains { Self.key(from: $0.url) == nil && helperKey($0, list: want.list) == want.key }
+    }
+
+    /// Gives the reminders the helper shortcut just made their URL, as the
+    /// next sync would. Reminders may take a moment to show them; any not
+    /// seen within a few seconds are claimed at the next sync.
+    private func claim(_ made: [String: DesiredReminder]) throws {
+        var waiting = made
+        for attempt in 0..<5 where !waiting.isEmpty {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 1) }
+            store.reset()
+            for reminder in allReminders() where Self.key(from: reminder.url) == nil {
+                guard let want = waiting.first(where: { helperKey(reminder, list: $0.value.list) == $0.key })?.value else { continue }
+                reminder.url = Self.url(forKey: want.key)
+                reminder.notes = ReminderAddress.notesWithoutAddress(reminder.notes ?? "").nilIfEmpty
+                try store.save(reminder, commit: false)
+                waiting[want.key] = nil
+            }
+            try store.commit()
+        }
     }
 
     /// The reminders list with this name, created in the default account
@@ -146,5 +215,9 @@ final class RemindersStore {
         try store.saveCalendar(calendar, commit: true)
         return calendar
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 #endif

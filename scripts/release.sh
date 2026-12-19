@@ -40,6 +40,9 @@ NOTES="$(awk -v v="$VERSION" '
 ' CHANGELOG.md)"
 [ -n "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ] || die "add a '## [$VERSION]' section to CHANGELOG.md first"
 
+# Releases are signed with the certificate, so updates keep their permissions
+[ "${SIGN_IDENTITY:-}" != "-" ] || die "releases aren't signed ad hoc; unset SIGN_IDENTITY"
+
 # Tests, then build and zip the app (ditto keeps the bundle's metadata intact)
 scripts/test.sh
 LEDGERDEMAIN_VERSION="$VERSION" scripts/build.sh

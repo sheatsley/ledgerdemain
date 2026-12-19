@@ -1,0 +1,21 @@
+# Signing
+
+`make build` signs the app with a self-signed code signing certificate from the login keychain, `Ledgerdemain Self-Signed` unless `SIGN_IDENTITY` names another. macOS remembers what an app may do (Reminders access, its keychain items) by its signature. An ad-hoc signature changes with every build, so each update counted as a new app; a signature from the same certificate doesn't. It is not a Developer ID: Gatekeeper still blocks the app the first time, and the app is still not notarized.
+
+## Make the certificate once
+
+On the Mac that builds releases:
+
+1. Keychain Access > **Keychain Access > Certificate Assistant > Create a Certificate…**
+2. **Name** `Ledgerdemain Self-Signed`, **Identity Type** Self-Signed Root, **Certificate Type** Code Signing. Check **Let me override defaults**, then **Continue**.
+3. **Validity Period (days)**: `7300` (20 years). A new certificate is a new signature, and the app would have to be allowed again. Keep the other defaults, and put it in the **login** keychain.
+4. Check it: `security find-identity -p codesigning` lists `"Ledgerdemain Self-Signed"`. It may say `CSSMERR_TP_NOT_TRUSTED`; that's fine for signing.
+5. Back it up: in Keychain Access, **File > Export Items…** the certificate with its private key as a `.p12`, with a password, somewhere safe (not in a repo). Without it, a new Mac means a new certificate.
+
+The first `make build` asks whether `codesign` may use the key: choose **Always Allow**.
+
+`make build SIGN_IDENTITY=-` signs ad hoc, as before, for builds from source without the certificate.
+
+## After the first signed version
+
+The update from an ad-hoc signed version to the first signed one still counts as a new app, once: allow Reminders, and the keychain prompt for the sign-ins, one last time. Check a build's signature with `codesign -dv --verbose=2 build/Ledgerdemain.app` (look for `Authority=Ledgerdemain Self-Signed`) and `codesign -d -r- build/Ledgerdemain.app`, whose designated requirement names the certificate.

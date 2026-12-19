@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- New reminders go in a section for their repo, titled with the issue's title.
+  EventKit can't use sections, so a helper shortcut, `Ledgerdemain Helper v1`,
+  creates them. The app offers to add it once when Shortcuts doesn't have it,
+  and then its menu has **Add Section Helper Shortcut…** while it is missing.
+  Without it, or when it fails, reminders go in the list as before.
+  Reminders made before stay where they are. `ledgerdemain status` shows
+  whether the helper is there.
+
+### Changed
+
+- The app is signed with a self-signed certificate instead of ad hoc, so an
+  update keeps Reminders access and the sign-ins. The update to this version
+  asks for both one last time.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

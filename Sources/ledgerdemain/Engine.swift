@@ -111,7 +111,7 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
 
         let store = RemindersStore()
         try store.requestAccess()
-        let existing = store.managedReminders()
+        let existing = store.managedReminders(list: config.list)
         var ended = Set<IssueRef>()
         for source in read {
             guard let client = source.client else { continue }
@@ -134,16 +134,43 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
         let verb = dryRun ? "would " : ""
         for action in actions {
             switch action {
+            case .claim(_, let key, _): say("\(verb)claim \(key), made by the helper shortcut")
             case .create(let want): say("\(verb)create \(want.key): \(want.title)")
             case .update(_, let want): say("\(verb)update \(want.key): \(want.title)")
             case .reopen(_, let want): say("\(verb)reopen \(want.key): \(want.title)")
             case .complete(_, let key, let title, _): say("\(verb)complete \(key): \(title)")
             }
         }
-        if !dryRun && !actions.isEmpty { try store.apply(actions) }
+        if !dryRun && !actions.isEmpty {
+            var helper = SectionHelper()
+            try store.apply(actions, createInSection: { helper.create($0, warn: warn) })
+        }
         return finish(changes: actions.count, error: errorText(reads))
     } catch {
         return finish(error: error.localizedDescription)
+    }
+}
+
+/// Puts new reminders in their repo's section with the helper shortcut,
+/// while it works. Once a run fails, the rest of the sync makes reminders
+/// with EventKit, outside sections.
+struct SectionHelper {
+    let shortcuts = Shortcuts()
+    /// Nil until the first reminder asks whether the helper is there.
+    private var works: Bool?
+
+    mutating func create(_ want: DesiredReminder, warn: (String) -> Void) -> RemindersStore.HelperOutcome {
+        guard let input = want.helperInput() else { return .notTried }
+        if works == nil { works = (try? shortcuts.hasHelper()) ?? false }
+        guard works == true else { return .notTried }
+        do {
+            try shortcuts.run(Shortcuts.helperName, input: input)
+            return .made
+        } catch {
+            warn("\(Shortcuts.helperName): \(error.localizedDescription); new reminders go in the list without sections this time")
+            works = false
+            return .failed
+        }
     }
 }
 #endif

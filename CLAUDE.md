@@ -1,12 +1,13 @@
 # CLAUDE.md
 
-ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open issues with a chosen label from GitHub and Gitea servers over their APIs (for Ryan, `waiting-on-ryan` on their Gitea) and syncs them into one Reminders list (`ledgerdemain`) with EventKit. It syncs at launch and every 5 minutes, and runs on Ryan's Mac mini, installed as a cask from `sheatsley/tap`. The same executable is the `ledgerdemain` CLI (`status`, `show`, `sync`, `token`, `sign-in`) when run from a terminal or with arguments; the cask links it. The structure, About window and release flow follow Ryan's Stagehand app (github.com/sheatsley/stagehand). The repo lives on Ryan's Gitea; GitHub has a public copy of `main` and the tags. User docs are in `README.md`, decisions in `docs/decisions.md`. Open work is in the Gitea issues.
+ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open issues with a chosen label from GitHub and Gitea servers over their APIs (for Ryan, `waiting-on-ryan` on their Gitea) and syncs them into one Reminders list (`ledgerdemain`) with EventKit, in a section per repo through a helper shortcut (`docs/sections.md`). It syncs at launch and every 5 minutes, and runs on Ryan's Mac mini, installed as a cask from `sheatsley/tap`. The same executable is the `ledgerdemain` CLI (`status`, `show`, `sync`, `token`, `sign-in`) when run from a terminal or with arguments; the cask links it. The structure, About window and release flow follow Ryan's Stagehand app (github.com/sheatsley/stagehand). The repo lives on Ryan's Gitea; GitHub has a public copy of `main` and the tags. User docs are in `README.md`, decisions in `docs/decisions.md`. Open work is in the Gitea issues.
 
 ## Layout
 
-- `Sources/LedgerKit/`: the issue model, reminder keys and the `IssueSource` protocol (`Issue.swift`), HTTP and errors (`HTTP.swift`), the API clients (`Gitea.swift`, `GitHub.swift`, which also has the GitHub App's client ID and the device-flow sign-in), sources and the config file, which it also writes (`Config.swift`), sync planning (`Sync.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
+- `Sources/LedgerKit/`: the issue model, reminder keys and the `IssueSource` protocol (`Issue.swift`), HTTP and errors (`HTTP.swift`), the API clients (`Gitea.swift`, `GitHub.swift`, which also has the GitHub App's client ID and the device-flow sign-in), sources and the config file, which it also writes (`Config.swift`), sync planning and reminder addresses (`Sync.swift`), running the helper shortcut (`Shortcuts.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
 - `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (sign-ins, reading every source and one sync, shared); `TokenStore.swift` (sign-ins in the keychain, one per server; `$LEDGERDEMAIN_TOKEN` on Linux); the EventKit store (`RemindersStore.swift`), macOS only.
 - `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About and settings windows (`SettingsWindow.swift`), login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` draws the menu bar icon.
+- `Resources/Ledgerdemain Helper v1.shortcut` (once Ryan has made it): the signed helper shortcut that puts reminders in sections; `docs/sections.md` says how it's built. `scripts/build.sh` copies `Resources/*.shortcut` into the app.
 - `Resources/Info.plist`: the app's Info.plist template (Reminders and local network usage strings, `LSUIElement`); `scripts/build.sh` fills it in. `Resources/AppIcon.png` becomes the app icon; it is made from `Resources/AppIcon.svg` (edit that, then `rsvg-convert Resources/AppIcon.svg -o Resources/AppIcon.png`, from `librsvg2-bin`).
 - `Tests/LedgerKitTests/`: swift-testing unit tests for LedgerKit (the Command Line Tools ship swift-testing but not XCTest).
 - `docs/decisions.md`: what was settled, by whom and when.
@@ -15,7 +16,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 
 ## Toolchain
 
-- Swift tools 5.9, macOS 14+, Apple silicon, Xcode Command Line Tools only (no Xcode project). No third-party dependencies. Bundle ID `me.sheatsley.ledgerdemain`; ad-hoc signed (no Developer ID, not notarized).
+- Swift tools 5.9, macOS 14+, Apple silicon, Xcode Command Line Tools only (no Xcode project). No third-party dependencies. Bundle ID `me.sheatsley.ledgerdemain`; signed with Ryan's self-signed certificate `Ledgerdemain Self-Signed` (`SIGN_IDENTITY`, see `docs/signing.md`; no Developer ID, not notarized).
 - Claude's VM is Debian 13 without EventKit. Swift there is Debian's `swiftlang` (6.0.3); if it's missing, `sudo apt-get install swiftlang`.
 
 ## Commands
@@ -28,7 +29,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 - The app, EventKit and keychain code is not even compiled in the VM, and is not verified until it has run on the Mac; say so in PRs that touch `App/`, `RemindersStore.swift`, `TokenStore.swift`, `Engine.swift`'s sync or the settings window. Nothing here can try GitHub: Claude has no GitHub sign-in.
 - Keep the app small: Time Machine-style menu items, an About window like About This Mac, a template menu bar icon. Ideas beyond that go to Ryan first.
 - Keep all reading and sync decisions in LedgerKit, with tests, and keep `RemindersStore` a thin adapter.
-- Never touch a reminder whose URL isn't `ledgerdemain://item/...`. A server that can't be read, a token that sees less than before, or a repo that is excluded or gone must complete nothing: only a lookup of the issue itself may.
+- Never touch a reminder whose URL isn't `ledgerdemain://item/...`, except to claim one the helper shortcut made: in the configured list, with no such URL, and a line of its notes that is its address. A server that can't be read, a token that sees less than before, or a repo that is excluded or gone must complete nothing: only a lookup of the issue itself may.
 - Ledgerdemain only reads issues, and sends each sign-in nowhere but its own server (https, no redirects followed). Never log a token. The GitHub App asks for nothing beyond reading issues.
 - Others use this tool too: nothing in the code or the README may assume Ryan's server, label or repos.
 - The repo is public: never commit the names of Ryan's other repos, private paths, or text from his private issues (in tests, docs or examples). Public repos (gtok, homebrew-tap, stagehand) are fine.
@@ -40,7 +41,8 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 
 Everything here runs on the Mac mini, in `~/repos/ledgerdemain`. Claude gives the exact command and works from the output.
 
-- Build the app: `make build` (`scripts/build.sh`: release build, bundle, Info.plist, ad-hoc signing) gives `build/Ledgerdemain.app`; `make run` builds and launches it. The only check that the macOS code compiles. Logs: `tail -f ~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+- Build the app: `make build` (`scripts/build.sh`: release build, bundle, Info.plist, helper shortcut, signing with the certificate in `docs/signing.md`) gives `build/Ledgerdemain.app`; `make run` builds and launches it. The only check that the macOS code compiles. Logs: `tail -f ~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+- The helper shortcut: built by hand in Shortcuts and signed with `shortcuts sign --mode anyone` (`docs/sections.md`). Claude can't build or run it. Its input changes only with a new name (`v2`).
 - Set up sources: the settings window, or `ledgerdemain token` (Gitea) and `ledgerdemain sign-in` (GitHub). Ryan makes the tokens; Claude never sees them.
 - The GitHub App (Ledgerdemain, on Ryan's GitHub account): its settings and installations.
 - Sync from a terminal: `swift run ledgerdemain sync [--dry-run]`. Uses the terminal app's Reminders access; only Ryan can answer that prompt.

@@ -4,7 +4,7 @@
 
 A small macOS menu bar app that keeps the issues waiting on you in Reminders.
 
-Ledgerdemain reads the open issues with a label you choose, such as `waiting-on-me`, from GitHub and from Gitea servers. Each becomes a reminder in one Reminders list, `ledgerdemain`, titled `<repo>: <issue title>`, with a link to the issue in its notes. When the issue is closed or loses the label, its reminder is completed. Ledgerdemain only reads; it never changes an issue.
+Ledgerdemain reads the open issues with a label you choose, such as `waiting-on-me`, from GitHub and from Gitea servers. Each becomes a reminder in one Reminders list, `ledgerdemain`, in a section for its repo, with a link to the issue in its notes. When the issue is closed or loses the label, its reminder is completed. Ledgerdemain only reads; it never changes an issue.
 
 <p align="center">
   <img src="docs/images/menu.png" alt="Ledgerdemain's menu in the macOS menu bar" width="300">
@@ -24,7 +24,7 @@ In a Brewfile: `cask "sheatsley/tap/ledgerdemain"`. The cask installs `Ledgerdem
 
 Ledgerdemain isn't notarized, so macOS blocks it the first time it opens. Allow it under **System Settings > Privacy & Security > Open Anyway**.
 
-To build from source instead (needs the Xcode Command Line Tools), run `make build` and copy `build/Ledgerdemain.app` to `/Applications`.
+To build from source instead (needs the Xcode Command Line Tools), run `make build SIGN_IDENTITY=-` and copy `build/Ledgerdemain.app` to `/Applications`. That signs it ad hoc; [docs/signing.md](docs/signing.md) explains the certificate releases are signed with.
 
 ## Set up
 
@@ -37,11 +37,13 @@ To build from source instead (needs the Xcode Command Line Tools), run `make bui
 
 2. Allow access to Reminders when asked, and to the local network if a Gitea server is on yours. If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security**, under **Reminders** and **Local Network**.
 
-3. Turn on **Open at Login** in its menu.
+3. To put reminders in a section for each repo, add the helper shortcut: Ledgerdemain opens it in Shortcuts once when Shortcuts doesn't have it, and its menu has **Add Section Helper Shortcut…** until you add it. Choose **Add Shortcut**, and the first time it runs, **Always Allow** so it may use Reminders. Without it, reminders go in the list without sections, titled `<repo>: <issue title>`. See [docs/sections.md](docs/sections.md).
+
+4. Turn on **Open at Login** in its menu.
 
 The app syncs when it opens and every 5 minutes. Its menu shows how many issues are waiting and when it last synced, with **Sync Now**, **Open Reminders** and **Settings…**. If a sync fails, hold the pointer over **Sync failed** for the reason; a source that can't be read doesn't stop the others. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
 
-After an update, macOS asks whether Ledgerdemain may use its sign-ins, because each version counts as a new app without a Developer ID signature. Choose **Always Allow**. If you choose **Deny**, the app doesn't ask again until you choose **Sync Now** or reopen it.
+From 0.5, every version is signed with the same certificate, so updates keep Reminders access and the sign-ins. The update from 0.4 asks once more: macOS asks whether Ledgerdemain may use its sign-ins (choose **Always Allow**) and for Reminders access. If you choose **Deny** for the sign-ins, the app doesn't ask again until you choose **Sync Now** or reopen it.
 
 ### Moving from 0.2
 
@@ -50,7 +52,7 @@ Versions before 0.4 read `ledger.md` files in your repos. Open the settings and 
 ## Command line
 
 ```
-ledgerdemain status          # version, sources, Reminders access, last sync, issues per repo
+ledgerdemain status          # version, sources, Reminders access, sections, last sync, issues per repo
 ledgerdemain show            # every waiting issue
 ledgerdemain sync            # update Reminders to match the issues
 ledgerdemain sync --dry-run  # print what sync would change
@@ -78,8 +80,9 @@ exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo
 
 ## How it syncs
 
-- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched, and moving a reminder to another list is fine.
-- The issue's other labels are added to the reminder's notes as hashtags (`#decide`). Other apps can't set Reminders' own tags or sections.
+- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched, and moving a reminder to another list or section is fine. The helper shortcut can't set that URL, so it puts the address in the notes' last line, and Ledgerdemain moves it to the URL right after.
+- New reminders go in a section named after their repo, titled with the issue's title, when the helper shortcut is there (see [docs/sections.md](docs/sections.md)). Reminders made before stay where they are; drag them into their section, or delete them and the next sync makes them again in it.
+- The issue's other labels are added to the reminder's notes as hashtags (`#decide`). Other apps can't set Reminders' own tags.
 - Completing a reminder yourself is respected: it stays completed while the issue is still waiting. It doesn't close the issue; Ledgerdemain only reads.
 - When an issue stops waiting, its reminder's notes get the line "No longer waiting on you." If the issue is reopened or labeled again, the reminder comes back.
 - A reminder is completed only after Ledgerdemain has looked at that issue and found it closed, unlabeled or moved. If the server can't be reached, the token is refused, or an issue or repo can't be found, reminders are left as they are. So are those of excluded repos and of a source you remove. Changing a source's label completes the reminders of issues without the new one.

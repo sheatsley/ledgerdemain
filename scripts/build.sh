@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Builds Ledgerdemain.app: compiles the Swift package in release mode,
 # assembles the .app bundle, fills in Info.plist (version, commit, copyright),
-# adds the app icon if Resources/AppIcon.png exists, and ad-hoc signs it with
-# the bundle ID, so macOS has a stable name for it in Privacy & Security >
-# Reminders. Output: build/Ledgerdemain.app. Usage: scripts/build.sh
+# adds the app icon if Resources/AppIcon.png exists and the signed helper
+# shortcut if Resources/*.shortcut does, and signs it with a self-signed
+# certificate from the keychain. A stable certificate lets each new version
+# keep its Reminders access and keychain items. Output: build/Ledgerdemain.app.
+# Usage: scripts/build.sh
 #
-# Optional environment overrides (used by release.sh):
+# Optional environment overrides (used by release.sh and the Makefile):
 #   LEDGERDEMAIN_VERSION   version (default: latest git tag without the "v", else 0.0.0)
 #   LEDGERDEMAIN_COMMIT    build identifier (default: short commit hash, plus -dirty if modified)
+#   SIGN_IDENTITY          code signing certificate's name (default: Ledgerdemain Self-Signed,
+#                          see docs/signing.md); "-" signs ad hoc, as before 0.5
 set -euo pipefail
 
 # App metadata
@@ -18,7 +22,16 @@ DEVELOPER="Ryan Sheatsley"
 WEBSITE="https://github.com/sheatsley/ledgerdemain"
 LICENSE_NAME="MIT License"
 
+SIGN_IDENTITY="${SIGN_IDENTITY:-Ledgerdemain Self-Signed}"
+
 cd "$(dirname "$0")/.."
+
+# The certificate must be in the keychain before anything is built
+if [ "$SIGN_IDENTITY" != "-" ] && ! security find-identity -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
+    echo "error: no code signing certificate named \"$SIGN_IDENTITY\" in the keychain." >&2
+    echo "Make it once as docs/signing.md says, or build ad hoc with: make build SIGN_IDENTITY=-" >&2
+    exit 1
+fi
 
 # Version: explicit override, else the latest tag, else 0.0.0
 VERSION="${LEDGERDEMAIN_VERSION:-}"
@@ -72,7 +85,20 @@ if [ -f Resources/AppIcon.png ]; then
     plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
 fi
 
-# Ad-hoc sign (Apple silicon won't run unsigned arm64 code; this is not a Developer ID signature)
-codesign --force --sign - "$APP"
+# The helper shortcut that puts reminders in sections, signed with
+# `shortcuts sign` (see docs/sections.md); the app opens it to be added
+shopt -s nullglob
+SHORTCUTS=(Resources/*.shortcut)
+shopt -u nullglob
+if [ "${#SHORTCUTS[@]}" -gt 0 ]; then
+    cp "${SHORTCUTS[@]}" "$APP/Contents/Resources/"
+else
+    echo "note: no Resources/*.shortcut; this build can't offer the helper shortcut" >&2
+fi
+
+# Sign with the self-signed certificate (not a Developer ID: Gatekeeper still
+# asks once), or ad hoc. Apple silicon won't run unsigned arm64 code
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+codesign --verify --strict "$APP"
 
 echo "Built $APP ($VERSION, $COMMIT)"
