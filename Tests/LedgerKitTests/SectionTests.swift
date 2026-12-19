@@ -3,111 +3,141 @@ import Testing
 @testable import LedgerKit
 
 struct SectionTests {
-    let issue = RemoteIssue(ref: IssueRef(server: "g.example", owner: "me", repo: "gtok", number: 3), title: "Pick a logo",
-                            url: "https://g.example/me/gtok/issues/3", labels: ["waiting-on-me", "decide"])
-    var want: DesiredReminder { DesiredReminder(issue, label: "waiting-on-me", list: "L") }
+    func issue(_ number: Int, _ title: String = "Pick a logo") -> RemoteIssue {
+        RemoteIssue(ref: IssueRef(server: "g.example", owner: "me", repo: "gtok", number: number), title: title,
+                    url: "https://g.example/me/gtok/issues/\(number)", labels: ["waiting-on-me"])
+    }
+
+    func want(_ number: Int, _ title: String = "Pick a logo") -> DesiredReminder {
+        DesiredReminder(issue(number, title), label: "waiting-on-me", list: "L")
+    }
+
+    func have(_ handle: String, _ number: Int, _ title: String, done: Bool = false) -> ExistingReminder {
+        ExistingReminder(handle: handle, key: want(number).key, title: title, notes: want(number).notes, isCompleted: done)
+    }
 
     @Test func sectionIsTheRepo() {
-        #expect(want.section == "gtok")
-        #expect(want.title == "gtok: Pick a logo")
-        #expect(want.sectionTitle == "Pick a logo")
-        #expect(want.link == "https://g.example/me/gtok/issues/3")
-    }
-
-    @Test func helperInput() throws {
-        let data = try #require(want.helperInput())
-        let input = try JSONDecoder().decode([String: String].self, from: data)
-        #expect(input == [
-            "list": "L", "section": "gtok", "title": "Pick a logo", "url": "https://g.example/me/gtok/issues/3",
-            "notes": "https://g.example/me/gtok/issues/3\n\n#decide\n\nledgerdemain://item/g.example/me/gtok/3",
-        ])
-        #expect(DesiredReminder(key: "k/o/r/1", list: "L", title: "t", notes: "").helperInput() == nil)
-    }
-
-    @Test func helperKey() throws {
-        let data = try #require(want.helperInput())
-        let notes = try #require(try JSONDecoder().decode([String: String].self, from: data)["notes"])
-        #expect(ReminderAddress.helperKey(notes: notes) == want.key)
-        #expect(ReminderAddress.notesWithoutAddress(notes) == want.notes)
-        #expect(ReminderAddress.helperKey(notes: "see ledgerdemain://item/g.example/me/gtok/3 for more") == nil)
-        #expect(ReminderAddress.helperKey(notes: "ledgerdemain://item/") == nil)
-        #expect(ReminderAddress.helperKey(notes: "https://g.example") == nil)
-        let spaced = try #require(ReminderAddress.string(forKey: "g.example/me/a b/1"))
-        #expect(spaced == "ledgerdemain://item/g.example/me/a%20b/1")
-        #expect(ReminderAddress.helperKey(notes: "x\n" + spaced) == "g.example/me/a b/1")
+        #expect(want(3).section == "gtok")
+        #expect(want(3).title == "gtok: Pick a logo")
+        #expect(want(3).sectionTitle == "Pick a logo")
     }
 
     @Test func titleKeepsItsForm() {
-        // Made outside a section: keeps the prefix
-        #expect(want.titled(like: "gtok: Old title").title == "gtok: Pick a logo")
-        // Made by the helper, in the section: no prefix
-        #expect(want.titled(like: "Old title").title == "Pick a logo")
-        #expect(want.titled(like: "Pick a logo").title == "Pick a logo")
-        #expect(want.titled(like: "gtok: Pick a logo").title == "gtok: Pick a logo")
-    }
-
-    @Test func helperRemindersAreClaimedNotRecreated() {
-        let made = ExistingReminder(handle: "h1", key: want.key, title: "Pick a logo", notes: want.notes, isCompleted: false, isClaimed: false)
-        #expect(planSync(desired: [want], existing: [made], ended: []) == [.claim(handle: "h1", key: want.key, notes: want.notes)])
-        var renamed = want
-        renamed.sectionTitle = "Pick the logo"
-        renamed.title = "gtok: Pick the logo"
-        var expected = renamed
-        expected.title = "Pick the logo"
-        #expect(planSync(desired: [renamed], existing: [made], ended: []) == [
-            .claim(handle: "h1", key: want.key, notes: want.notes), .update(handle: "h1", expected),
-        ])
+        #expect(want(3).titled(like: "gtok: Old title").title == "gtok: Pick a logo")
+        #expect(want(3).titled(like: "Old title").title == "Pick a logo")
+        #expect(want(3).titled(like: "Pick a logo").title == "Pick a logo")
+        #expect(want(3).titled(like: "gtok: Pick a logo").title == "gtok: Pick a logo")
     }
 
     @Test func reopenKeepsTheTitleForm() {
-        let ended = ExistingReminder(handle: "h1", key: want.key, title: "Pick a logo",
-                                     notes: want.notes + "\n\n" + ExistingReminder.endedMark, isCompleted: true)
-        var expected = want
+        let ended = ExistingReminder(handle: "h1", key: want(3).key, title: "Pick a logo",
+                                     notes: want(3).notes + "\n\n" + ExistingReminder.endedMark, isCompleted: true)
+        var expected = want(3)
         expected.title = "Pick a logo"
-        #expect(planSync(desired: [want], existing: [ended], ended: []) == [.reopen(handle: "h1", expected)])
-    }
-}
-
-struct ShortcutsTests {
-    /// A stand-in for `shortcuts`: a shell script.
-    func fake(_ script: String) throws -> String {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("fake-shortcuts-\(UUID().uuidString)").path
-        try ("#!/bin/sh\n" + script).write(toFile: path, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
-        return path
+        #expect(planSync(desired: [want(3)], existing: [ended], ended: []) == [.reopen(handle: "h1", expected)])
     }
 
-    @Test func findsTheHelper() throws {
-        let listed = Shortcuts(executable: try fake("printf 'Other\\n\(Shortcuts.helperName)\\n'"))
-        #expect(try listed.hasHelper())
-        let without = Shortcuts(executable: try fake("echo 'Ledgerdemain Helper v0'"))
-        #expect(try !without.hasHelper())
+    @Test func checksEveryOpenReminder() {
+        let existing = [
+            have("new", 1, "gtok: Pick a logo"),
+            have("old", 2, "gtok: Pick a logo"),
+            have("placed", 3, "Pick a logo"),
+            have("done", 4, "gtok: Pick a logo", done: true),
+            have("gone", 5, "gtok: Pick a logo"),
+            have("prefixedIssue", 6, "gtok: v2"),  // the issue's own title starts with "gtok: "
+        ]
+        let placements = sectionPlacements(desired: [want(1), want(2), want(3), want(4), want(6, "gtok: v2")],
+                                           existing: existing, created: [want(1).key])
+        #expect(placements == [
+            SectionPlacement(handle: "new", key: want(1).key, section: "gtok", title: "Pick a logo", needsTitle: true, isNew: true),
+            SectionPlacement(handle: "old", key: want(2).key, section: "gtok", title: "Pick a logo", needsTitle: true, isNew: false),
+            SectionPlacement(handle: "placed", key: want(3).key, section: "gtok", title: "Pick a logo", needsTitle: false, isNew: false),
+            SectionPlacement(handle: "prefixedIssue", key: want(6).key, section: "gtok", title: "gtok: v2", needsTitle: false, isNew: false),
+        ])
     }
 
-    @Test func passesTheInputAsAFile() throws {
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("copy-\(UUID().uuidString)").path
-        // Arguments: run <name> --input-path <file>. Standard input is empty.
-        let shortcuts = Shortcuts(executable: try fake("""
-            [ "$1" = run ] && [ "$2" = "\(Shortcuts.helperName)" ] && [ "$3" = --input-path ] || exit 3
-            [ -z "$(cat)" ] || exit 4
-            cp "$4" '\(copy)'
-            echo "$4" >> '\(copy).path'
-            """))
-        try shortcuts.run(Shortcuts.helperName, input: Data("{\"a\":1}".utf8))
-        #expect(FileManager.default.contents(atPath: copy) == Data("{\"a\":1}".utf8))
-        let path = try String(contentsOfFile: copy + ".path", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(!FileManager.default.fileExists(atPath: path), "the input file is removed")
-    }
+    final class FakeSections: SectionStore {
+        var sections: [String: String] = [:]
+        var failOn: Set<String> = []
+        var readFails = false
+        var reads: [String] = []
+        var moves: [String] = []
 
-    @Test func failures() throws {
-        #expect(throws: Shortcuts.Failure.failed(status: 1, message: "no such shortcut")) {
-            try Shortcuts(executable: try fake("echo 'no such shortcut' >&2; exit 1")).run("x", input: Data())
+        func sectionName(ofReminder handle: String) throws -> String {
+            reads.append(handle)
+            if readFails { throw CocoaError(.featureUnsupported) }
+            return sections[handle] ?? ""
         }
-        #expect(throws: Shortcuts.Failure.timedOut(seconds: 1)) {
-            try Shortcuts(executable: try fake("exec sleep 10"), timeout: 1).run("x", input: Data())
+
+        func place(reminder handle: String, inSection name: String) throws {
+            if failOn.contains(handle) { throw CocoaError(.featureUnsupported) }
+            moves.append(handle)
+            sections[handle] = name
         }
-        #expect(throws: (any Error).self) {
-            try Shortcuts(executable: "/nonexistent/shortcuts").names()
-        }
+    }
+
+    func placement(_ handle: String, new: Bool = false, placed: Bool = false) -> SectionPlacement {
+        SectionPlacement(handle: handle, key: "k/" + handle, section: "gtok", title: "T " + handle,
+                         needsTitle: !placed, isNew: new)
+    }
+
+    @Test func placing() {
+        let store = FakeSections()
+        store.sections = ["inOther": "other", "there": "gtok", "dragged": "other", "takenOut": "", "prefixedThere": "gtok"]
+        let outcome = placeInSections([
+            placement("new", new: true),
+            placement("old"),
+            placement("inOther"),
+            placement("prefixedThere"),
+            placement("there", placed: true),
+            placement("dragged", placed: true),
+            placement("takenOut", placed: true),
+        ], store: store)
+        #expect(!store.reads.contains("new"), "a new reminder isn't read first")
+        #expect(store.moves == ["new", "old", "inOther", "dragged", "takenOut"], "one already in its section isn't moved")
+        #expect(Set(store.sections.values) == ["gtok"])
+        #expect(outcome.retitled == ["new": "T new", "old": "T old", "inOther": "T inOther", "prefixedThere": "T prefixedThere"])
+        #expect(outcome.placed == ["k/new", "k/old", "k/inOther"])
+        #expect(outcome.movedBack == ["k/dragged", "k/takenOut"])
+        #expect(outcome.changes == 6)
+        #expect(outcome.failure == nil)
+    }
+
+    @Test func aSecondSyncChangesNothing() {
+        let store = FakeSections()
+        _ = placeInSections([placement("a", new: true), placement("b")], store: store)
+        let again = placeInSections([placement("a", placed: true), placement("b", placed: true)], store: store)
+        #expect(store.moves == ["a", "b"])
+        #expect(again == SectionOutcome())
+    }
+
+    @Test func dryRunOnlyReads() {
+        let store = FakeSections()
+        store.sections = ["dragged": "other", "there": "gtok"]
+        let outcome = placeInSections([placement("old"), placement("dragged", placed: true), placement("there", placed: true)],
+                                      store: store, apply: false)
+        #expect(store.moves.isEmpty)
+        #expect(store.sections == ["dragged": "other", "there": "gtok"])
+        #expect(outcome.placed == ["k/old"])
+        #expect(outcome.movedBack == ["k/dragged"])
+    }
+
+    @Test func firstFailureStopsTheRest() {
+        let store = FakeSections()
+        store.failOn = ["b"]
+        let outcome = placeInSections([placement("a", new: true), placement("b", new: true), placement("c", new: true)], store: store)
+        #expect(outcome.retitled == ["a": "T a"])
+        #expect(store.sections["c"] == nil)
+        #expect(outcome.failure?.hasPrefix("k/b: ") == true)
+    }
+
+    @Test func aFailedCheckLeavesTheReminder() {
+        let store = FakeSections()
+        store.readFails = true
+        let outcome = placeInSections([placement("old"), placement("dragged", placed: true)], store: store)
+        #expect(outcome.retitled.isEmpty)
+        #expect(outcome.movedBack.isEmpty)
+        #expect(store.moves.isEmpty)
+        #expect(outcome.failure != nil)
     }
 }

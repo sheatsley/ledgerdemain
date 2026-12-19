@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Builds Ledgerdemain.app: compiles the Swift package in release mode,
 # assembles the .app bundle, fills in Info.plist (version, commit, copyright),
-# adds the app icon if Resources/AppIcon.png exists and the signed helper
-# shortcut if Resources/*.shortcut does, and signs it with a self-signed
+# adds the app icon if Resources/AppIcon.png exists, and signs it with a self-signed
 # certificate from the keychain. A stable certificate lets each new version
 # keep its Reminders access and keychain items. Output: build/Ledgerdemain.app.
 # Usage: scripts/build.sh
@@ -83,17 +82,6 @@ if [ -f Resources/AppIcon.png ]; then
     done
     iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
     plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
-fi
-
-# The helper shortcut that puts reminders in sections, signed with
-# `shortcuts sign` (see docs/sections.md); the app opens it to be added
-shopt -s nullglob
-SHORTCUTS=(Resources/*.shortcut)
-shopt -u nullglob
-if [ "${#SHORTCUTS[@]}" -gt 0 ]; then
-    cp "${SHORTCUTS[@]}" "$APP/Contents/Resources/"
-else
-    echo "note: no Resources/*.shortcut; this build can't offer the helper shortcut" >&2
 fi
 
 # Sign with the self-signed certificate (not a Developer ID: Gatekeeper still

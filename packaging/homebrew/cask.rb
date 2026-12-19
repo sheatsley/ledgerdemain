@@ -30,10 +30,5 @@ cask "ledgerdemain" do
   caveats <<~EOS
     Ledgerdemain is not notarized, so macOS will block it the first time it opens.
     Allow it under System Settings → Privacy & Security → Open Anyway.
-
-    To put reminders in a section per repo, Ledgerdemain opens its helper
-    shortcut in Shortcuts the first time: choose Add Shortcut. The first time
-    the shortcut runs, choose Always Allow so it may use Reminders. Both are
-    asked once; without the shortcut, reminders go in the list without sections.
   EOS
 end

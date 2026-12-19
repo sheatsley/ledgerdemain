@@ -37,9 +37,7 @@ To build from source instead (needs the Xcode Command Line Tools), run `make bui
 
 2. Allow access to Reminders when asked, and to the local network if a Gitea server is on yours. If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security**, under **Reminders** and **Local Network**.
 
-3. To put reminders in a section for each repo, add the helper shortcut: Ledgerdemain opens it in Shortcuts once when Shortcuts doesn't have it, and its menu has **Add Section Helper Shortcut…** until you add it. Choose **Add Shortcut**, and the first time it runs, **Always Allow** so it may use Reminders. Without it, reminders go in the list without sections, titled `<repo>: <issue title>`. See [docs/sections.md](docs/sections.md).
-
-4. Turn on **Open at Login** in its menu.
+3. Turn on **Open at Login** in its menu.
 
 The app syncs when it opens and every 5 minutes. Its menu shows how many issues are waiting and when it last synced, with **Sync Now**, **Open Reminders** and **Settings…**. If a sync fails, hold the pointer over **Sync failed** for the reason; a source that can't be read doesn't stop the others. Its log is at `~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
 
@@ -80,8 +78,8 @@ exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo
 
 ## How it syncs
 
-- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched, and moving a reminder to another list or section is fine. The helper shortcut can't set that URL, so it puts the address in the notes' last line, and Ledgerdemain moves it to the URL right after.
-- New reminders go in a section named after their repo, titled with the issue's title, when the helper shortcut is there (see [docs/sections.md](docs/sections.md)). Reminders made before stay where they are; drag them into their section, or delete them and the next sync makes them again in it.
+- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched. Moving a reminder to another list is fine; moving it to another section lasts until the next sync.
+- Each reminder goes in a section named after its repo, titled with the issue's title. The list mirrors the issues: a reminder moved to another section, or out of one, goes back at the next sync. Sections use Apple's private ReminderKit framework, which a macOS update can change; then reminders stay outside sections, titled `<repo>: <issue title>`. See [docs/sections.md](docs/sections.md).
 - The issue's other labels are added to the reminder's notes as hashtags (`#decide`). Other apps can't set Reminders' own tags.
 - Completing a reminder yourself is respected: it stays completed while the issue is still waiting. It doesn't close the issue; Ledgerdemain only reads.
 - When an issue stops waiting, its reminder's notes get the line "No longer waiting on you." If the issue is reopened or labeled again, the reminder comes back.

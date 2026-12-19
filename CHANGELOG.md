@@ -8,13 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- New reminders go in a section for their repo, titled with the issue's title.
-  EventKit can't use sections, so a helper shortcut, `Ledgerdemain Helper v1`,
-  creates them. The app offers to add it once when Shortcuts doesn't have it,
-  and then its menu has **Add Section Helper Shortcut…** while it is missing.
-  Without it, or when it fails, reminders go in the list as before.
-  Reminders made before stay where they are. `ledgerdemain status` shows
-  whether the helper is there.
+- Reminders go in a section for their repo, titled with the issue's title.
+  EventKit can't use sections, so Ledgerdemain uses Apple's private
+  ReminderKit framework for them, which a macOS update can change. The first
+  sync also moves the reminders made before into their sections, and every
+  sync moves a reminder that was moved to another section, or out of one,
+  back to its repo's section, so the list mirrors the issues. Where
+  ReminderKit doesn't offer what is needed, or a move fails, reminders stay
+  in the list as before, titled `<repo>: <issue title>`.
+  `ledgerdemain status` shows whether sections are available.
 
 ### Changed
 

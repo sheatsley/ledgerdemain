@@ -23,17 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: DispatchSourceTimer?
     /// Syncs started but not finished. Main thread only.
     private var syncsRunning = 0
-    /// True while Shortcuts doesn't have the helper shortcut and the app
-    /// can offer it. Main thread only.
-    private var helperMissing = false
-    /// The helper whose import prompt the app opened by itself, so it does
-    /// that once per helper version.
-    private static let offeredHelperKey = "OfferedHelperShortcut"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.start()
         let info = AppInfo.current
         Log.write("app", "Launched \(info.name) \(info.version) (\(info.commit)) on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        Log.write("app", RemindersStore.sectionsAvailable ? "Reminders sections are available" : "Reminders sections are unavailable on this macOS; reminders stay titled <repo>: <issue title>")
 
         // Menu bar item with a template icon, so macOS picks its color
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -50,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.timer = timer
 
         settings = SettingsWindow(paths: paths) { [weak self] in self?.sync(retryToken: true) }
-        offerHelperShortcut()
         // Nothing set up yet: open the settings instead of failing to sync
         if let config = try? paths.loadConfig(), config.sources.isEmpty {
             Log.write("app", "No sources yet; opening the settings")
@@ -79,55 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 Log.write("sync", "\(plural(record.changes, "change")); \(record.outcome)")
             }
-            let missing = helperIsMissing()
-            DispatchQueue.main.async {
-                self.syncsRunning -= 1
-                if let missing { self.helperMissing = missing }
-            }
-        }
-    }
-
-    /// True when the app has the helper shortcut to offer and Shortcuts
-    /// doesn't have it; nil when `shortcuts list` fails. Blocks: call it on
-    /// `queue`.
-    private func helperIsMissing() -> Bool? {
-        guard AppInfo.helperShortcut != nil else { return false }
-        return (try? Shortcuts().hasHelper()).map { !$0 }
-    }
-
-    /// Opens the helper shortcut that comes with the app, once per helper
-    /// version, when Shortcuts doesn't have it, so adding it takes one
-    /// click. After that, the menu offers it while it is missing. Without
-    /// it, reminders go in the list without sections. Runs `shortcuts list`
-    /// off the main thread, before the first sync.
-    private func offerHelperShortcut() {
-        queue.async {
-            let has: Bool
-            do {
-                has = try Shortcuts().hasHelper()
-            } catch {
-                Log.write("sections", "Can't check for the helper shortcut: \(error.localizedDescription)")
-                return
-            }
-            if has {
-                Log.write("sections", "Found \(Shortcuts.helperName); new reminders go in their repo's section")
-                return
-            }
-            guard let file = AppInfo.helperShortcut else {
-                Log.write("sections", "No \(Shortcuts.helperName), and this build doesn't include it; reminders go in the list without sections")
-                return
-            }
-            DispatchQueue.main.async {
-                self.helperMissing = true
-                let defaults = UserDefaults.standard
-                guard defaults.string(forKey: Self.offeredHelperKey) != Shortcuts.helperName else {
-                    Log.write("sections", "No \(Shortcuts.helperName); the menu offers it")
-                    return
-                }
-                Log.write("sections", "No \(Shortcuts.helperName); opening it so Shortcuts can add it")
-                defaults.set(Shortcuts.helperName, forKey: Self.offeredHelperKey)
-                NSWorkspace.shared.open(file)
-            }
+            DispatchQueue.main.async { self.syncsRunning -= 1 }
         }
     }
 
@@ -175,7 +121,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Actions
         addAction("Sync Now", #selector(syncClicked), enabled: syncsRunning == 0)
         addAction("Open Reminders", #selector(openReminders))
-        if helperMissing { addAction("Add Section Helper Shortcut…", #selector(addHelperShortcut)) }
         menu.addItem(.separator())
 
         addAction("Settings…", #selector(showSettings)).keyEquivalent = ","
@@ -240,11 +185,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.reminders") {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
-    }
-
-    @objc private func addHelperShortcut() {
-        Log.write("menu", "Add Section Helper Shortcut clicked")
-        if let file = AppInfo.helperShortcut { NSWorkspace.shared.open(file) }
     }
 
     @objc private func openPrivacySettings() {

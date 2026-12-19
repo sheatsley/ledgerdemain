@@ -1,6 +1,5 @@
 // App metadata, shared by the CLI's --version and the About window.
 import Foundation
-import LedgerKit
 
 /// Values from the app bundle's Info.plist, which build.sh fills in (version,
 /// commit, website, copyright). Placeholders when running outside the bundle,
@@ -24,14 +23,6 @@ struct AppInfo {
             copyright: info["NSHumanReadableCopyright"] as? String ?? ""
         )
     }()
-
-    /// The helper shortcut that comes with the app, signed for importing
-    /// (see docs/sections.md). Nil outside the bundle, or in a build without it.
-    static var helperShortcut: URL? {
-        guard let url = bundle?.url(forResource: Shortcuts.helperName, withExtension: "shortcut"),
-              FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return url
-    }
 
     /// The .app bundle holding this executable, also when the CLI runs through
     /// Homebrew's symlink in its bin folder. Nil outside a bundle.

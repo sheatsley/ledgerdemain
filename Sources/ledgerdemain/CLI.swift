@@ -187,7 +187,7 @@ private func status(_ paths: Paths) {
     print("list       \(config.list)")
     #if canImport(EventKit)
     print("reminders  \(RemindersStore.accessDescription())")
-    print("sections   \(sectionsDescription())")
+    print("sections   \(RemindersStore.sectionsAvailable ? "one per repo (Apple's private ReminderKit)" : "unavailable on this macOS; reminders are titled <repo>: <issue title>")")
     #endif
     if let last = SyncRecord.load(path: paths.state) {
         let outcome = last.error.map { "failed: \($0)" } ?? "\(plural(last.changes, "change")); \(last.outcome)"
@@ -213,16 +213,6 @@ private func status(_ paths: Paths) {
         if failed { exit(1) }
     } catch {
         fail(error.localizedDescription)
-    }
-}
-
-/// Whether new reminders go in sections: whether the helper shortcut is there.
-private func sectionsDescription() -> String {
-    do {
-        if try Shortcuts().hasHelper() { return "by repo, with the shortcut \(Shortcuts.helperName)" }
-        return "none: add the shortcut \(Shortcuts.helperName)" + (AppInfo.helperShortcut.map { " (open \($0.path))" } ?? "")
-    } catch {
-        return "none: \(error.localizedDescription)"
     }
 }
 
