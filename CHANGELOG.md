@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - Reminders go in a section for their repo, titled with the issue's title.
@@ -74,7 +76,8 @@ All notable changes to this project are documented here. The format follows
 - First release: `status`, `show`, `sync` and `watch`, installed from
   `sheatsley/tap` as a formula with a `brew services` service.
 
-[Unreleased]: https://github.com/sheatsley/ledgerdemain/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/sheatsley/ledgerdemain/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/sheatsley/ledgerdemain/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/sheatsley/ledgerdemain/compare/v0.2.0...v0.4.0
 [0.2.0]: https://github.com/sheatsley/ledgerdemain/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sheatsley/ledgerdemain/releases/tag/v0.1.0
