@@ -4,8 +4,8 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 
 ## Layout
 
-- `Sources/LedgerKit/`: the issue model, reminder keys and the `IssueSource` protocol (`Issue.swift`), HTTP and errors (`HTTP.swift`), the API clients (`Gitea.swift`, `GitHub.swift`, which also has the GitHub App's client ID and the device-flow sign-in), sources and the config file, which it also writes (`Config.swift`), sync planning and reminder addresses (`Sync.swift`), which reminders to put in sections (`Sections.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`). Foundation only, so it builds and tests on Linux.
-- `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (sign-ins, reading every source and one sync, shared); `TokenStore.swift` (sign-ins in the keychain, one per server; `$LEDGERDEMAIN_TOKEN` on Linux); the EventKit store (`RemindersStore.swift`), macOS only.
+- `Sources/LedgerKit/`: the issue model, reminder keys and the `IssueSource` protocol (`Issue.swift`), HTTP and errors (`HTTP.swift`), the API clients (`Gitea.swift`, `GitHub.swift`, which also has the GitHub App's client ID and the device-flow sign-in), sources and the config file, which it also writes (`Config.swift`), sync planning and reminder addresses (`Sync.swift`), which reminders to put in sections (`Sections.swift`), the menu's counts (`Summary.swift`) and the last-sync record (`State.swift`), and storing sign-ins together with the config (`SignIns.swift`). Foundation only, so it builds and tests on Linux.
+- `Sources/ledgerdemain/`: `main.swift` picks app or CLI; `CLI.swift`; `Engine.swift` (sign-ins, reading every source and one sync, shared); `TokenStore.swift` (sign-ins in the keychain, one per server; on Linux `$LEDGERDEMAIN_TOKEN`, for the server in `$LEDGERDEMAIN_SERVER`); the EventKit store (`RemindersStore.swift`), macOS only.
 - `Sources/ledgerdemain/App/`: the menu bar app (AppKit, SwiftUI About and settings windows (`SettingsWindow.swift`), login item, log at `~/Library/Logs/Ledgerdemain/`), compiled on macOS only. `MenuBarIcon.swift` draws the menu bar icon.
 - `Sources/ReminderKitBridge/`: Objective-C, macOS only (empty elsewhere): sections through Apple's private ReminderKit, loaded with `dlopen`. `scripts/rkspike.m` tries the same calls on their own after a macOS update.
 - `Resources/Info.plist`: the app's Info.plist template (Reminders and local network usage strings, `LSUIElement`); `scripts/build.sh` fills it in. `Resources/AppIcon.png` becomes the app icon; it is made from `Resources/AppIcon.svg` (edit that, then `rsvg-convert Resources/AppIcon.svg -o Resources/AppIcon.png`, from `librsvg2-bin`).
@@ -22,7 +22,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 ## Commands
 
 - Test: `make test` (`scripts/test.sh`: `swift test`, plus the path of the test macros that Swift 6.4 needs on a Mac with only the Command Line Tools). Works in the VM and on the Mac.
-- Check the reading: `swift run ledgerdemain status` and `show` with `--config <file>` and a Gitea `[[source]]` in it. In the VM they take the token from `$LEDGERDEMAIN_TOKEN`; fill it from the token file inside the command, never type or print it.
+- Check the reading: `swift run ledgerdemain status` and `show` with `--config <file>` and a Gitea `[[source]]` in it. In the VM they take the token from `$LEDGERDEMAIN_TOKEN` and use it only for the server in `$LEDGERDEMAIN_SERVER`; fill the token from the token file inside the command, never type or print it.
 
 ## Rules
 
@@ -31,7 +31,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 - Keep all reading and sync decisions in LedgerKit, with tests, and keep `RemindersStore` a thin adapter.
 - Never touch a reminder whose URL isn't `ledgerdemain://item/...`.
 - Sections: only through ReminderKit's save requests, never the Reminders database; never link ReminderKit (load it, and check `LDRSections.isAvailable`); keep every open reminder in its repo's section, moving one only when it isn't there (the `<repo>: ` prefix means "not placed yet"); keep the sections in alphabetical order, saving the order only when it is out of order; never delete a section, which deletes its reminders. Every failure leaves the prefixed reminder. A server that can't be read, a token that sees less than before, or a repo that is excluded or gone must complete nothing: only a lookup of the issue itself may.
-- Ledgerdemain only reads issues, and sends each sign-in nowhere but its own server (https, no redirects followed). Never log a token. The GitHub App asks for nothing beyond reading issues.
+- Ledgerdemain only reads issues, and sends each sign-in nowhere but its own server (https, no redirects followed). Every change to a stored sign-in from the app goes through `SignIns`, which keeps the keychain and the config in step. Never log a token. The GitHub App asks for nothing beyond reading issues.
 - Others use this tool too: nothing in the code or the README may assume Ryan's server, label or repos.
 - The repo is public: never commit the names of Ryan's other repos, private paths, or text from his private issues (in tests, docs or examples). Public repos (gtok, homebrew-tap, stagehand) are fine.
 - A reminder's key (`<server>/<owner>/<repo>/<issue number>`) is its identity. Changing how keys are built orphans every existing reminder; treat it as a breaking change and ask Ryan.

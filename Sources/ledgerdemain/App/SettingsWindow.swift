@@ -67,8 +67,15 @@ final class SettingsModel: ObservableObject {
         (try? Source.checkServer(server)).flatMap { URL(string: $0 + "/user/settings/applications") }
     }
 
+    /// Whether the form can go on with the stored token: the source being
+    /// edited is still on the same server.
+    var keepsToken: Bool {
+        guard let edited, let server = try? Source.checkServer(server) else { return false }
+        return Source(service: service, server: server, label: label).keepsSignIn(of: edited)
+    }
+
     /// Fills the form with a source to change it. Its token stays unless a
-    /// new one is pasted.
+    /// new one is pasted or the server changes.
     func edit(_ source: Source) {
         cancel()
         editing = source.server
@@ -108,34 +115,35 @@ final class SettingsModel: ObservableObject {
         attempt += 1
         let current = attempt
         let token = self.token.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let old, token.isEmpty || old.service == .github {
+        if let old, source.keepsSignIn(of: old), token.isEmpty || old.service == .github {
             // Keep the stored sign-in
             phase = .checking
             background(current) {
                 let stored = try TokenStore().token(for: old.server)
                 guard old.service == .github else {
-                    return try self.check(source, replacing: old, stored: stored, access: stored)
+                    return try self.check(source, current, replacing: old, access: stored)
                 }
                 guard var signIn = GitHubToken(stored: stored) else {
                     throw TokenError.keychain("the stored GitHub sign-in can't be read. Remove GitHub and add it again")
                 }
                 if signIn.needsRefresh() {
-                    // Renewing retires the old token: keep the new one at once
+                    // Renewing retires the old token: keep the new one at once,
+                    // even after Cancel
                     signIn = try GitHubSignIn().refresh(signIn)
-                    try TokenStore.save(signIn.stored, for: old.server)
+                    try self.paths.signIns.storeRenewed(signIn.stored, for: old.server)
                 }
-                return try self.check(source, replacing: old, stored: signIn.stored, access: signIn.access)
+                return try self.check(source, current, replacing: old, access: signIn.access)
             }
             return
         }
         switch service {
         case .gitea:
             guard !token.isEmpty else {
-                phase = .failed("Paste the token from Gitea.")
+                phase = .failed(old == nil ? "Paste the token from Gitea." : "Paste a token for the new server.")
                 return
             }
             phase = .checking
-            background(current) { try self.check(source, replacing: old, stored: token, access: token) }
+            background(current) { try self.check(source, current, replacing: old, signIn: token, access: token) }
         case .github:
             phase = .checking
             background(current) {
@@ -147,13 +155,13 @@ final class SettingsModel: ObservableObject {
                     self.openGitHub(code)
                 }
                 var interval = code.interval
-                while current == self.attempt {
+                while self.isCurrent(current) {
                     if Date() > code.expires { throw GitHubSignIn.Failure.expired }
                     Thread.sleep(forTimeInterval: TimeInterval(interval))
-                    guard current == self.attempt else { return nil }
+                    guard self.isCurrent(current) else { return nil }
                     switch try signIn.poll(code, interval: interval) {
                     case .waiting(let next): interval = next
-                    case .signedIn(let token): return try self.check(source, stored: token.stored, access: token.access)
+                    case .signedIn(let token): return try self.check(source, current, signIn: token.stored, access: token.access)
                     }
                 }
                 return nil
@@ -161,26 +169,26 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    /// Reads the source once with the sign-in, then keeps both, in place of
-    /// `old` when editing. Runs in the background; returns the line to show.
-    private func check(_ source: Source, replacing old: Source? = nil, stored: String, access: String) throws -> String? {
+    /// Reads the source once with `access`, then keeps it and `signIn` (nil
+    /// keeps the stored one), in place of `old` when editing. Keeps nothing if
+    /// it was canceled meanwhile. Runs in the background; returns the line to
+    /// show.
+    private func check(_ source: Source, _ current: Int, replacing old: Source? = nil, signIn: String? = nil, access: String) throws -> String? {
         let client: IssueSource = source.service == .gitea
             ? GiteaClient(server: source.server, label: source.label, token: access)
             : GitHubClient(label: source.label, token: access)
         let summary = Summary(try client.waitingIssues())
-        try TokenStore.save(stored, for: source.server)
-        if let old, old.server != source.server { try? TokenStore.delete(for: old.server) }
-        DispatchQueue.main.async {
-            if let old, let index = self.config.sources.firstIndex(where: { $0.server == old.server }) {
-                self.config.sources[index] = source
-            } else {
-                self.config.sources.append(source)
-            }
-            self.save()
+        // Cancel runs on the main thread too, so it comes before all of this or
+        // after it
+        let kept = try DispatchQueue.main.sync { () throws -> Bool in
+            guard current == self.attempt else { return false }
+            self.changed(to: try self.paths.signIns.save(source, replacing: old, signIn: signIn, in: self.config))
             self.editing = nil
             self.server = ""
             self.token = ""
+            return true
         }
+        guard kept else { return nil }
         let found = summary.headline.prefix(1).lowercased() + summary.headline.dropFirst()
         return "\(old == nil ? "Added" : "Saved") \(source.name): \(found)."
     }
@@ -199,9 +207,17 @@ final class SettingsModel: ObservableObject {
 
     func remove(_ source: Source) {
         if editing == source.server { stopEditing() }
-        config.sources.removeAll { $0.server == source.server }
-        try? TokenStore.delete(for: source.server)
-        save()
+        do {
+            changed(to: try paths.signIns.remove(source, from: config))
+            phase = .idle
+        } catch {
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Whether this attempt is still wanted. Call it off the main thread.
+    private func isCurrent(_ current: Int) -> Bool {
+        DispatchQueue.main.sync { current == attempt }
     }
 
     /// Runs `work` off the main thread and shows its outcome, unless it was
@@ -219,15 +235,12 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    private func save() {
-        do {
-            try config.save(path: paths.config)
-            sources = config.sources
-            Log.write("settings", "Sources: \(sources.map(\.name).joined(separator: ", "))")
-            onChange()
-        } catch {
-            phase = .failed("Couldn’t save \(paths.config): \(error.localizedDescription)")
-        }
+    /// Shows a config that was just saved, and syncs.
+    private func changed(to config: Config) {
+        self.config = config
+        sources = config.sources
+        Log.write("settings", "Sources: \(sources.map(\.name).joined(separator: ", "))")
+        onChange()
     }
 }
 
@@ -286,7 +299,8 @@ struct SettingsView: View {
             if model.service == .gitea {
                 TextField("Server", text: $model.server, prompt: Text("https://gitea.example.com"))
                 SecureField("Token", text: $model.token,
-                            prompt: model.editing == nil ? nil : Text("Leave empty to keep the current one"))
+                            prompt: model.editing == nil ? nil
+                                : Text(model.keepsToken ? "Leave empty to keep the current one" : "A new server needs its own token"))
                 HStack {
                     Text("Make a token for all repositories with one permission, issue: Read.")
                         .font(.caption).foregroundStyle(.secondary)

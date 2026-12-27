@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Every sync runs on this one queue, so syncs never overlap.
     private let queue = DispatchQueue(label: "ledgerdemain.sync")
     /// Used on `queue` only.
-    private let credentials = Credentials()
+    private lazy var credentials = Credentials(paths)
     private var settings: SettingsWindow?
     /// The last sync's warnings, so the log gets each one once. `queue` only.
     private var lastWarnings: [String] = []

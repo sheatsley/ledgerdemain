@@ -8,6 +8,7 @@ struct Paths {
     var explicitConfig: String?
     var config: String { explicitConfig ?? Config.defaultPath() }
     var state: String { SyncRecord.defaultPath() }
+    var signIns: SignIns { SignIns(path: config, keychain: Keychain()) }
 
     func loadConfig() throws -> Config {
         try Config.load(path: config, required: explicitConfig != nil)
@@ -22,6 +23,9 @@ struct NoSources: DescribedError {
 /// about to expire. Not thread safe: use one per queue.
 final class Credentials {
     let tokens = TokenStore()
+    private let signIns: SignIns
+
+    init(_ paths: Paths) { signIns = paths.signIns }
 
     func client(for source: Source) throws -> IssueSource {
         let stored = try tokens.token(for: source.server)
@@ -43,7 +47,8 @@ final class Credentials {
     private func renew(_ token: GitHubToken, for server: String) throws -> GitHubToken {
         do {
             let renewed = try GitHubSignIn().refresh(token)
-            try tokens.replace(renewed.stored, for: server)
+            try signIns.storeRenewed(renewed.stored, for: server)
+            tokens.remember(renewed.stored, for: server)
             return renewed
         } catch {
             tokens.forget(server)

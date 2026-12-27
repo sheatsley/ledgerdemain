@@ -16,7 +16,7 @@ commands:
   sync            update Reminders to match the issues
   sync --dry-run  print what sync would change, without changing anything
   token [SERVER]  check a Gitea token and store it in the keychain
-  sign-in         sign in to GitHub and store the sign-in in the keychain
+  sign-in         sign in to GitHub again, once it is set up as a source
   --version       print the version
 
 Settings come from \(Config.defaultPath()) (or $LEDGERDEMAIN_CONFIG).
@@ -82,7 +82,7 @@ func runCLI(_ arguments: [String]) -> Never {
         show(paths)
     default:
         #if canImport(EventKit)
-        let record = runSync(paths, credentials: Credentials(), dryRun: dryRun, say: { print($0) }, warn: warn)
+        let record = runSync(paths, credentials: Credentials(paths), dryRun: dryRun, say: { print($0) }, warn: warn)
         if let error = record.error { fail(error) }
         print("\(localTime(record.date)) \(dryRun ? "dry run: " : "")\(plural(record.changes, "change")); \(record.outcome)")
         #else
@@ -126,7 +126,9 @@ private func storeToken(_ paths: Paths, server: String?) {
 private func signIn(_ paths: Paths) {
     #if canImport(Security)
     do {
-        let config = try paths.loadConfig()
+        guard let source = try paths.loadConfig().sources.first(where: { $0.service == .github }) else {
+            fail("GitHub isn't set up in \(paths.config). Add it in Ledgerdemain's settings, which signs in too")
+        }
         let signIn = GitHubSignIn()
         let code = try signIn.start()
         print("Enter this code at \(code.verificationURL): \(code.userCode)")
@@ -140,12 +142,8 @@ private func signIn(_ paths: Paths) {
                 interval = next
             case .signedIn(let token):
                 try TokenStore.save(token.stored, for: Source.gitHubServer)
-                if let source = config.sources.first(where: { $0.service == .github }) {
-                    let issues = try GitHubClient(label: source.label, token: token.access).waitingIssues()
-                    print("Signed in. \(Summary(issues).headline).")
-                } else {
-                    print("Signed in. Add GitHub as a source in \(paths.config) or in Ledgerdemain's settings.")
-                }
+                let issues = try GitHubClient(label: source.label, token: token.access).waitingIssues()
+                print("Signed in. \(Summary(issues).headline).")
                 if !GitHubApp.installURL.isEmpty {
                     print("Ledgerdemain sees repos where its app is installed: \(GitHubApp.installURL)")
                 }
@@ -197,7 +195,7 @@ private func status(_ paths: Paths) {
     }
     do {
         var failed = false
-        for read in try readSources(config, Credentials()) {
+        for read in try readSources(config, Credentials(paths)) {
             if let error = read.error {
                 print("\(read.source.name): \(error.localizedDescription)")
                 failed = true
@@ -219,7 +217,7 @@ private func status(_ paths: Paths) {
 private func show(_ paths: Paths) {
     let reads: [SourceRead]
     do {
-        reads = try readSources(try paths.loadConfig(), Credentials())
+        reads = try readSources(try paths.loadConfig(), Credentials(paths))
     } catch {
         fail(error.localizedDescription)
     }

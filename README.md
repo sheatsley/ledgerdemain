@@ -33,7 +33,7 @@ To build from source instead (needs the Xcode Command Line Tools), run `make bui
    - **GitHub:** choose **Sign In with GitHub**. Ledgerdemain copies a short code and opens GitHub, where you enter it and authorize the app. Then [install the Ledgerdemain GitHub App](https://github.com/apps/ledgerdemain-reminders/installations/new) (the window links to it too) on your account and on each organization whose issues it should read. The app may only read issues.
    - **Gitea:** enter the server's address. Under **Make a Token…**, generate a token for all repositories with one permission, **issue: Read**, and paste it. Your Mac must trust the server's certificate.
 
-   Ledgerdemain checks each source before it adds it and shows how many issues it found. The sign-ins are kept in your login keychain. **Edit** changes a source's label, or a Gitea source's server and token; leave the token empty to keep the one you have.
+   Ledgerdemain checks each source before it adds it and shows how many issues it found. The sign-ins are kept in your login keychain. **Edit** changes a source's label, or a Gitea source's server and token; leave the token empty to keep the one you have. A new server needs its own token.
 
 2. Allow access to Reminders when asked, and to the local network if a Gitea server is on yours. If no prompt appears, allow Ledgerdemain in **System Settings > Privacy & Security**, under **Reminders** and **Local Network**.
 
@@ -55,7 +55,7 @@ ledgerdemain show            # every waiting issue
 ledgerdemain sync            # update Reminders to match the issues
 ledgerdemain sync --dry-run  # print what sync would change
 ledgerdemain token [SERVER]  # check a Gitea token and store it in the keychain
-ledgerdemain sign-in         # sign in to GitHub and store the sign-in in the keychain
+ledgerdemain sign-in         # sign in to GitHub again, once it is set up as a source
 ```
 
 Run from a terminal, `sync` uses the terminal app's Reminders access, not the app's.
@@ -87,7 +87,7 @@ exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo
 
 ## Uninstall
 
-`brew uninstall --cask --zap ledgerdemain` also removes the settings and logs. Remove the sources in the settings first, which deletes their sign-ins from the keychain; otherwise remove them with `security delete-generic-password -s me.sheatsley.ledgerdemain`, once for each source. Delete Gitea tokens in Gitea, and uninstall the GitHub App on GitHub.
+`brew uninstall --cask --zap ledgerdemain` also removes the settings and logs. Remove the sources in the settings first, which deletes their sign-ins from the keychain; otherwise remove them with `security delete-generic-password -s me.sheatsley.ledgerdemain`, repeated until it finds no more. Delete Gitea tokens in Gitea, and uninstall the GitHub App on GitHub.
 
 ## License
 

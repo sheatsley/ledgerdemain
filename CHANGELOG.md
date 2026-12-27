@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Changing a Gitea source's server in the settings needs a token for the new
+  server.
+- A source whose sign-in the keychain won't remove stays in the settings, with
+  the reason.
+- **Cancel** in the settings keeps nothing of the check it stops.
+- `ledgerdemain sign-in` needs GitHub to be set up as a source.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

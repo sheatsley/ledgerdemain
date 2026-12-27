@@ -15,11 +15,17 @@ enum TokenError: DescribedError {
             #if canImport(Security)
             return "no sign-in stored for \(server). Set it up in Ledgerdemain's settings"
             #else
-            return "no token for \(server). Set LEDGERDEMAIN_TOKEN; the keychain needs macOS"
+            return "no token for \(server). Set LEDGERDEMAIN_TOKEN, and LEDGERDEMAIN_SERVER to the server it is for; the keychain needs macOS"
             #endif
         case .keychain(let message): return "can't use the keychain: \(message)"
         }
     }
+}
+
+/// The login keychain, for `SignIns`.
+struct Keychain: SignInKeychain {
+    func save(_ signIn: String, for server: String) throws { try TokenStore.save(signIn, for: server) }
+    func delete(for server: String) throws { try TokenStore.delete(for: server) }
 }
 
 /// Finds the stored sign-in for a server (its https address). Not thread
@@ -40,11 +46,8 @@ final class TokenStore {
         return try result.get()
     }
 
-    /// Stores a new value and remembers it.
-    func replace(_ token: String, for server: String) throws {
-        try Self.save(token, for: server)
-        cached[server] = .success(token)
-    }
+    /// Remembers a value that was just stored.
+    func remember(_ token: String, for server: String) { cached[server] = .success(token) }
 
     /// Makes the next `token(for:)` read the keychain again: for one server,
     /// or all.
@@ -95,9 +98,7 @@ final class TokenStore {
     #else
     /// For development on Linux, which has no keychain.
     private static func read(_ server: String) throws -> String {
-        guard let token = ProcessInfo.processInfo.environment["LEDGERDEMAIN_TOKEN"], !token.isEmpty else {
-            throw TokenError.notStored(server: server)
-        }
+        guard let token = environmentToken(for: server) else { throw TokenError.notStored(server: server) }
         return token
     }
 
