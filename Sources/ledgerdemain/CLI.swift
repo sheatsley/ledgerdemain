@@ -2,8 +2,16 @@
 import Foundation
 import LedgerKit
 
+#if canImport(Security)
+private let configOption = ""
+private let configSource = "Settings come from \(Paths().config)."
+#else
+private let configOption = " [--config PATH]"
+private let configSource = "Settings come from \(Config.defaultPath()) (or --config, or $LEDGERDEMAIN_CONFIG)."
+#endif
+
 let usage = """
-usage: ledgerdemain <command> [--config PATH]
+usage: ledgerdemain <command>\(configOption)
 
 Keeps the open issues that have a label you choose, on Gitea servers and
 GitHub, in a Reminders list. The Ledgerdemain menu bar app syncs in the
@@ -19,7 +27,7 @@ commands:
   sign-in         sign in to GitHub again, once it is set up as a source
   --version       print the version
 
-Settings come from \(Config.defaultPath()) (or $LEDGERDEMAIN_CONFIG).
+\(configSource)
 """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
@@ -40,7 +48,7 @@ func localTime(_ date: Date) -> String {
 /// Runs one command and exits.
 func runCLI(_ arguments: [String]) -> Never {
     var args = arguments
-    var configArg: String?
+    var paths = Paths()
     var dryRun = false
     var command: String?
     var server: String?
@@ -54,8 +62,12 @@ func runCLI(_ arguments: [String]) -> Never {
             print("ledgerdemain \(AppInfo.current.version)")
             exit(0)
         case "--config":
+            #if canImport(Security)
+            fail("--config doesn't work on a Mac: the stored sign-ins are used only with \(paths.config)", code: 2)
+            #else
             guard !args.isEmpty else { fail("--config needs a path", code: 2) }
-            configArg = args.removeFirst()
+            paths.explicitConfig = args.removeFirst()
+            #endif
         case "--dry-run", "-n":
             dryRun = true
         case "token", "sign-in", "status", "show", "sync":
@@ -69,7 +81,11 @@ func runCLI(_ arguments: [String]) -> Never {
     }
     guard let command else { fail("no command\n\(usage)", code: 2) }
     if dryRun && command != "sync" { fail("--dry-run goes with sync", code: 2) }
-    let paths = Paths(explicitConfig: configArg)
+    #if canImport(Security)
+    if ProcessInfo.processInfo.environment["LEDGERDEMAIN_CONFIG"]?.isEmpty == false {
+        warn("LEDGERDEMAIN_CONFIG is ignored on a Mac; the settings come from \(paths.config)")
+    }
+    #endif
 
     switch command {
     case "token":
@@ -92,10 +108,18 @@ func runCLI(_ arguments: [String]) -> Never {
     exit(0)
 }
 
+#if canImport(Security)
+/// Replacing a sign-in is for the person at the terminal, not for a script.
+private func requireTerminal(_ command: String) {
+    if isatty(STDIN_FILENO) == 0 { fail("\(command) replaces a stored sign-in, so it only works in a terminal", code: 2) }
+}
+#endif
+
 /// Reads a token without echoing it, checks that it can read issues, and
-/// stores it. From a pipe, it reads one line.
+/// stores it.
 private func storeToken(_ paths: Paths, server: String?) {
     #if canImport(Security)
+    requireTerminal("token")
     do {
         let gitea = try paths.loadConfig().sources.filter { $0.service == .gitea }
         let matches = server.map { name in gitea.filter { $0.name == Source.name(of: name) || $0.server == name } } ?? gitea
@@ -103,12 +127,7 @@ private func storeToken(_ paths: Paths, server: String?) {
             if gitea.isEmpty { fail("no Gitea source is set up in \(paths.config)") }
             fail("name the server: \(gitea.map(\.name).joined(separator: ", "))", code: 2)
         }
-        let input: String?
-        if isatty(STDIN_FILENO) == 1 {
-            input = getpass("Token for \(source.server) (not shown): ").map { String(cString: $0) }
-        } else {
-            input = readLine()
-        }
+        let input = getpass("Token for \(source.server) (not shown): ").map { String(cString: $0) }
         let token = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if token.isEmpty { fail("no token given") }
         let issues = try GiteaClient(server: source.server, label: source.label, owners: source.owners, token: token).waitingIssues()
@@ -125,6 +144,7 @@ private func storeToken(_ paths: Paths, server: String?) {
 /// Signs in to GitHub with the device flow and stores the sign-in.
 private func signIn(_ paths: Paths) {
     #if canImport(Security)
+    requireTerminal("sign-in")
     do {
         guard let source = try paths.loadConfig().sources.first(where: { $0.service == .github }) else {
             fail("GitHub isn't set up in \(paths.config). Add it in Ledgerdemain's settings, which signs in too")

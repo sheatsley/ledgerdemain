@@ -22,7 +22,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 ## Commands
 
 - Test: `make test` (`scripts/test.sh`: `swift test`, plus the path of the test macros that Swift 6.4 needs on a Mac with only the Command Line Tools). Works in the VM and on the Mac.
-- Check the reading: `swift run ledgerdemain status` and `show` with `--config <file>` and a Gitea `[[source]]` in it. In the VM they take the token from `$LEDGERDEMAIN_TOKEN` and use it only for the server in `$LEDGERDEMAIN_SERVER`; fill the token from the token file inside the command, never type or print it.
+- Check the reading: in the VM, `swift run ledgerdemain status` and `show` with `--config <file>` (Linux only; a Mac always reads `~/.config/ledgerdemain/config.toml`) and a Gitea `[[source]]` in it. They take the token from `$LEDGERDEMAIN_TOKEN` and use it only for the server in `$LEDGERDEMAIN_SERVER`; fill the token from the token file inside the command, never type or print it.
 
 ## Rules
 

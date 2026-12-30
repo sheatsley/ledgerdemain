@@ -4,14 +4,21 @@ import LedgerKit
 
 /// Where the settings and the last-sync record live.
 struct Paths {
+    #if canImport(Security)
+    /// Always the same file for the app and the command: see `fixedPath`.
+    var config: String { Config.fixedPath() }
+    private var mustExist: Bool { false }
+    #else
     /// A config file given with --config, which must exist.
     var explicitConfig: String?
     var config: String { explicitConfig ?? Config.defaultPath() }
+    private var mustExist: Bool { explicitConfig != nil }
+    #endif
     var state: String { SyncRecord.defaultPath() }
     var signIns: SignIns { SignIns(path: config, keychain: Keychain()) }
 
     func loadConfig() throws -> Config {
-        try Config.load(path: config, required: explicitConfig != nil)
+        try Config.load(path: config, required: mustExist)
     }
 
     /// Which list and reminders are ledgerdemain's.

@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The app and the command read only `~/.config/ledgerdemain/config.toml`.
+  `--config` is gone, and `$LEDGERDEMAIN_CONFIG` and `$XDG_CONFIG_HOME` are
+  ignored.
+- `ledgerdemain token` and `ledgerdemain sign-in` only work in a terminal.
 - Changing a Gitea source's server in the settings needs a token for the new
   server.
 - A source whose sign-in the keychain won't remove stays in the settings, with

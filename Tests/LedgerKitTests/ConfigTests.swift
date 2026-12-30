@@ -115,4 +115,10 @@ struct ConfigTests {
         #expect(Config.defaultPath(environment: ["LEDGERDEMAIN_CONFIG": "/c.toml", "XDG_CONFIG_HOME": "/x"], home: "/h") == "/c.toml")
         #expect(SyncRecord.defaultPath(environment: [:], home: "/h") == "/h/.local/state/ledgerdemain/last-sync.json")
     }
+
+    @Test func fixedPath() {
+        #expect(Config.fixedPath(home: "/h") == "/h/.config/ledgerdemain/config.toml")
+        #expect(Config.fixedPath() == Config.accountHome() + "/.config/ledgerdemain/config.toml")
+        #expect(Config.accountHome().hasPrefix("/"))
+    }
 }

@@ -58,7 +58,7 @@ ledgerdemain token [SERVER]  # check a Gitea token and store it in the keychain
 ledgerdemain sign-in         # sign in to GitHub again, once it is set up as a source
 ```
 
-Run from a terminal, `sync` uses the terminal app's Reminders access, not the app's.
+Run from a terminal, `sync` uses the terminal app's Reminders access, not the app's. `token` and `sign-in` replace a stored sign-in, so they only work in a terminal, not from a script.
 
 ## Settings
 
@@ -75,7 +75,7 @@ owners = ["me", "my-org"]              # Gitea only: read just these users' and 
 exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo"
 ```
 
-`--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file (the app reads only the default path). Changes apply at the next sync.
+The app and the command always read this file, in your home folder, whatever `$LEDGERDEMAIN_CONFIG` or `$XDG_CONFIG_HOME` say. Changes apply at the next sync.
 
 Without `owners`, a Gitea source reads every repo the token can see, and that includes the public repos of everyone on the server. On a server that others use too, list the owners whose issues you want. It's set only in the file; the settings window keeps it.
 

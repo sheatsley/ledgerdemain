@@ -83,6 +83,20 @@ public struct Config: Equatable {
         return base + "/ledgerdemain/config.toml"
     }
 
+    /// The one config file where sign-ins are kept in a keychain:
+    /// `~/.config/ledgerdemain/config.toml`, in the account's own home folder
+    /// whatever the environment says. The stored sign-ins are only for the
+    /// sources set up in this file.
+    public static func fixedPath(home: String = accountHome()) -> String {
+        defaultPath(environment: [:], home: home)
+    }
+
+    /// The home folder in the user database, not `$HOME`.
+    public static func accountHome() -> String {
+        guard let entry = getpwuid(getuid()), let home = entry.pointee.pw_dir else { return NSHomeDirectory() }
+        return String(cString: home)
+    }
+
     /// Loads the config file, or the defaults (no sources) when `path` doesn't exist and
     /// `required` is false.
     public static func load(path: String, required: Bool = false) throws -> Config {
