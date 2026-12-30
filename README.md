@@ -78,7 +78,7 @@ exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo
 
 The app and the command always read this file, in your home folder, whatever `$LEDGERDEMAIN_CONFIG` or `$XDG_CONFIG_HOME` say. Changes apply at the next sync.
 
-Without `owners`, a Gitea source reads every repo the token can see, and that includes the public repos of everyone on the server. On a server that others use too, list the owners whose issues you want. It's set only in the file; the settings window keeps it. Ledgerdemain remembers each owner's account in `~/.local/state/ledgerdemain/owners.json`, and stops reading the source if a name passes to another account.
+Without `owners`, a Gitea source reads every repo the token can see, and that includes the public repos of everyone on the server. On a server that others use too, list the owners whose issues you want. It's set only in the file; the settings window keeps it, and doesn't move a source that has it to another server. Ledgerdemain remembers each owner's account in `~/.local/state/ledgerdemain/owners.json`, and stops reading the source if a name passes to another account.
 
 ## How it syncs
 

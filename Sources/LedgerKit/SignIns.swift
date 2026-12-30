@@ -42,7 +42,8 @@ public struct SignIns {
     /// old server's sign-in goes. If a step fails, the earlier ones are
     /// undone. Returns the new config.
     public func save(_ source: Source, replacing old: Source? = nil, signIn: String?, in config: Config) throws -> Config {
-        try Self.lock.withLock {
+        if let old { try source.checkMove(from: old) }
+        return try Self.lock.withLock {
             var changed = config
             if let old, let index = changed.sources.firstIndex(where: { $0.server == old.server }) {
                 changed.sources[index] = source
@@ -102,6 +103,19 @@ extension Source {
     /// Whether this source can go on using the sign-in stored for `old`: a
     /// sign-in belongs to one server.
     public func keepsSignIn(of old: Source) -> Bool { service == old.service && server == old.server }
+
+    /// Owner names mean something on one server only, so a source that has
+    /// them doesn't move to another.
+    public func checkMove(from old: Source) throws {
+        if !old.owners.isEmpty && server != old.server { throw OwnersStay(server: old.name) }
+    }
+
+    public struct OwnersStay: DescribedError, Equatable {
+        var server: String
+        public var description: String {
+            "This source reads only the owners set for \(server), and the same names can be other people on another server. Remove it, add the new server with its own owners to the settings file, then open the settings again and choose Edit to paste its token"
+        }
+    }
 }
 
 /// The token for `server` where there is no keychain: `$LEDGERDEMAIN_TOKEN`,

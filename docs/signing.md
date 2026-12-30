@@ -4,7 +4,7 @@
 
 ## Only releases use the certificate
 
-Whatever is signed with the certificate is the installed app to macOS, with its Reminders access and its sign-ins. So only `make release` uses it, which builds nothing but `main`. A test build is a new app each time: macOS asks for Reminders access and for the sign-ins again. Choose **Allow** or **Deny** there, not **Always Allow**. If you add or change a source in a test build, the installed app has to ask for that sign-in afterwards.
+Whatever is signed with the certificate is the installed app to macOS, with its Reminders access and its sign-ins. So only `make release` uses it, which builds nothing but `main`. What enforces that is the key's **Access Control** in Keychain Access (below), which asks before each use; the scripts only follow it. A test build is a new app each time: macOS asks for Reminders access and for the sign-ins again. Choose **Allow** or **Deny** there, not **Always Allow**. If you add or change a source in a test build, the installed app has to ask for that sign-in afterwards.
 
 ## Make the certificate once
 
@@ -16,7 +16,7 @@ On the Mac that builds releases:
 4. Check it: `security find-identity -p codesigning` lists `"Ledgerdemain Self-Signed"`. It may say `CSSMERR_TP_NOT_TRUSTED`; that's fine for signing.
 5. Back it up: in Keychain Access, **File > Export Items…** the certificate with its private key as a `.p12`, with a password, somewhere safe (not in a repo). Without it, a new Mac means a new certificate.
 
-Each release asks whether `codesign` may use the key: choose **Allow**. With **Always Allow**, anything that runs on the Mac, a build script on a branch included, could sign with the certificate unasked. To take back an earlier **Always Allow**: in Keychain Access, open the private key `Ledgerdemain Self-Signed`, and under **Access Control** choose **Confirm before allowing access** and remove `codesign` from the list.
+Each release asks whether `codesign` may use the key: choose **Allow**. If anything else asks for this key, `make build` and `make run` included, choose **Deny**. With **Always Allow**, anything that runs on the Mac, a build script on a branch included, could sign with the certificate unasked. To take back an earlier **Always Allow**: in Keychain Access, open the private key `Ledgerdemain Self-Signed`, and under **Access Control** choose **Confirm before allowing access** and remove `codesign` from the list.
 
 ## After the first signed version
 

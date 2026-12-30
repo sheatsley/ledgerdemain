@@ -112,6 +112,12 @@ final class SettingsModel: ObservableObject {
         }
         let old = edited
         let source = Source(service: service, server: server, label: label, exclude: old?.exclude ?? [], owners: old?.owners ?? [])
+        do {
+            if let old { try source.checkMove(from: old) }
+        } catch {
+            phase = .failed(error.localizedDescription)
+            return
+        }
         attempt += 1
         let current = attempt
         let token = self.token.trimmingCharacters(in: .whitespacesAndNewlines)

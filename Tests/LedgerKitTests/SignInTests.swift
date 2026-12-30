@@ -40,6 +40,21 @@ private final class FakeKeychain: SignInKeychain {
         #expect(!gitHub.keepsSignIn(of: old))
     }
 
+    @Test func aSourceWithOwnersStaysOnItsServer() throws {
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        var owned = old, moved = new, relabeled = old
+        owned.owners = ["me"]
+        moved.owners = ["me"]
+        relabeled.owners = ["me"]
+        relabeled.label = "other"
+        let config = try signIns.save(owned, signIn: "a", in: Config())
+        #expect(throws: Source.OwnersStay.self) { try signIns.save(moved, replacing: owned, signIn: "b", in: config) }
+        #expect(throws: Source.OwnersStay.self) { try new.checkMove(from: owned) }
+        #expect(keychain.items == [old.server: "a"])
+        #expect(try Config.load(path: path) == config)
+        #expect(try signIns.save(relabeled, replacing: owned, signIn: nil, in: config).sources == [relabeled])
+    }
+
     @Test func addsAndReplaces() throws {
         defer { try? FileManager.default.removeItem(atPath: folder) }
         var config = try signIns.save(old, signIn: "a", in: Config())

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The settings window doesn't move a Gitea source with `owners` to another
+  server, where the same names can be other people. It says what to do instead.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added
