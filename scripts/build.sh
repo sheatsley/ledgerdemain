@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Builds Ledgerdemain.app: compiles the Swift package in release mode,
 # assembles the .app bundle, fills in Info.plist (version, commit, copyright),
-# adds the app icon if Resources/AppIcon.png exists, and signs it with a self-signed
-# certificate from the keychain. A stable certificate lets each new version
-# keep its Reminders access and keychain items. Output: build/Ledgerdemain.app.
+# adds the app icon if Resources/AppIcon.png exists, and signs it ad hoc. Only
+# release.sh signs with the certificate from the keychain, which is what gives a
+# build the installed app's Reminders access and keychain items (docs/signing.md).
+# Output: build/Ledgerdemain.app.
 # Usage: scripts/build.sh
 #
 # Optional environment overrides (used by release.sh and the Makefile):
 #   LEDGERDEMAIN_VERSION   version (default: latest git tag without the "v", else 0.0.0)
 #   LEDGERDEMAIN_COMMIT    build identifier (default: short commit hash, plus -dirty if modified)
-#   SIGN_IDENTITY          code signing certificate's name (default: Ledgerdemain Self-Signed,
-#                          see docs/signing.md); "-" signs ad hoc, as before 0.5
+#   SIGN_IDENTITY          code signing certificate's name (default: "-", ad hoc)
 set -euo pipefail
 
 # App metadata
@@ -21,14 +21,14 @@ DEVELOPER="Ryan Sheatsley"
 WEBSITE="https://github.com/sheatsley/ledgerdemain"
 LICENSE_NAME="MIT License"
 
-SIGN_IDENTITY="${SIGN_IDENTITY:-Ledgerdemain Self-Signed}"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 cd "$(dirname "$0")/.."
 
 # The certificate must be in the keychain before anything is built
 if [ "$SIGN_IDENTITY" != "-" ] && ! security find-identity -p codesigning | grep -qF "\"$SIGN_IDENTITY\""; then
     echo "error: no code signing certificate named \"$SIGN_IDENTITY\" in the keychain." >&2
-    echo "Make it once as docs/signing.md says, or build ad hoc with: make build SIGN_IDENTITY=-" >&2
+    echo "Make it once as docs/signing.md says, or build ad hoc with: make build" >&2
     exit 1
 fi
 
@@ -84,8 +84,8 @@ if [ -f Resources/AppIcon.png ]; then
     plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
 fi
 
-# Sign with the self-signed certificate (not a Developer ID: Gatekeeper still
-# asks once), or ad hoc. Apple silicon won't run unsigned arm64 code
+# Sign ad hoc, or with the self-signed certificate for a release (not a
+# Developer ID: Gatekeeper still asks once). Apple silicon won't run unsigned arm64 code
 codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
 codesign --verify --strict "$APP"
 

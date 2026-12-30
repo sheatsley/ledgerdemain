@@ -24,7 +24,7 @@ In a Brewfile: `cask "sheatsley/tap/ledgerdemain"`. The cask installs `Ledgerdem
 
 Ledgerdemain isn't notarized, so macOS blocks it the first time it opens. Allow it under **System Settings > Privacy & Security > Open Anyway**.
 
-To build from source instead (needs the Xcode Command Line Tools), run `make build SIGN_IDENTITY=-` and copy `build/Ledgerdemain.app` to `/Applications`. That signs it ad hoc; [docs/signing.md](docs/signing.md) explains the certificate releases are signed with.
+To build from source instead (needs the Xcode Command Line Tools), run `make build` and copy `build/Ledgerdemain.app` to `/Applications`. That signs it ad hoc; [docs/signing.md](docs/signing.md) explains the certificate releases are signed with.
 
 ## Set up
 

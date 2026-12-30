@@ -16,7 +16,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 
 ## Toolchain
 
-- Swift tools 5.9, macOS 14+, Apple silicon, Xcode Command Line Tools only (no Xcode project). No third-party dependencies. Bundle ID `me.sheatsley.ledgerdemain`; signed with Ryan's self-signed certificate `Ledgerdemain Self-Signed` (`SIGN_IDENTITY`, see `docs/signing.md`; no Developer ID, not notarized).
+- Swift tools 5.9, macOS 14+, Apple silicon, Xcode Command Line Tools only (no Xcode project). No third-party dependencies. Bundle ID `me.sheatsley.ledgerdemain`; releases are signed with Ryan's self-signed certificate `Ledgerdemain Self-Signed`, every other build ad hoc (`docs/signing.md`; no Developer ID, not notarized).
 - Claude's VM is Debian 13 without EventKit. Swift there is Debian's `swiftlang` (6.0.3); if it's missing, `sudo apt-get install swiftlang`.
 
 ## Commands
@@ -42,7 +42,7 @@ ledgerdemain is a macOS menu bar app (`Ledgerdemain.app`) that reads the open is
 
 Everything here runs on the Mac mini, in `~/repos/ledgerdemain`. Claude gives the exact command and works from the output.
 
-- Build the app: `make build` (`scripts/build.sh`: release build, bundle, Info.plist, signing with the certificate in `docs/signing.md`) gives `build/Ledgerdemain.app`; `make run` builds and launches it. The only check that the macOS code compiles. Logs: `tail -f ~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
+- Build the app: `make build` (`scripts/build.sh`: release build, bundle, Info.plist, ad-hoc signing) gives `build/Ledgerdemain.app`; `make run` builds and launches it. It isn't the installed app to macOS, so it asks for Reminders and the sign-ins again; never give an unmerged branch the release certificate. The only check that the macOS code compiles. Logs: `tail -f ~/Library/Logs/Ledgerdemain/ledgerdemain.log`.
 - Sections: only Ryan's Mac can try them (`scripts/rkspike.m`, a sync, his iPhone). The VM's macOS sandbox has no iCloud, and its macOS 15 lacks one of the calls.
 - Set up sources: the settings window, or `ledgerdemain token` (Gitea) and `ledgerdemain sign-in` (GitHub). Ryan makes the tokens; Claude never sees them.
 - The GitHub App (Ledgerdemain, on Ryan's GitHub account): its settings and installations.
