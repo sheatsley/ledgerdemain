@@ -31,7 +31,7 @@ To build from source instead (needs the Xcode Command Line Tools), run `make bui
 1. Open Ledgerdemain. Its settings window opens the first time. Add where to read issues from, with the label that marks an issue as waiting on you:
 
    - **GitHub:** choose **Sign In with GitHub**. Ledgerdemain copies a short code and opens GitHub, where you enter it and authorize the app. Then [install the Ledgerdemain GitHub App](https://github.com/apps/ledgerdemain-reminders/installations/new) (the window links to it too) on your account and on each organization whose issues it should read. The app may only read issues.
-   - **Gitea:** enter the server's address. Under **Make a Token…**, generate a token for all repositories with one permission, **issue: Read**, and paste it. Your Mac must trust the server's certificate.
+   - **Gitea:** enter the server's address. Under **Make a Token…**, generate a token for all repositories with two permissions, **issue: Read** and **user: Read**, and paste it. Your Mac must trust the server's certificate.
 
    Ledgerdemain checks each source before it adds it and shows how many issues it found. The sign-ins are kept in your login keychain. **Edit** changes a source's label, or a Gitea source's server and token; leave the token empty to keep the one you have. A new server needs its own token.
 
@@ -78,7 +78,7 @@ exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo
 
 The app and the command always read this file, in your home folder, whatever `$LEDGERDEMAIN_CONFIG` or `$XDG_CONFIG_HOME` say. Changes apply at the next sync.
 
-Without `owners`, a Gitea source reads every repo the token can see, and that includes the public repos of everyone on the server. On a server that others use too, list the owners whose issues you want. It's set only in the file; the settings window keeps it.
+Without `owners`, a Gitea source reads every repo the token can see, and that includes the public repos of everyone on the server. On a server that others use too, list the owners whose issues you want. It's set only in the file; the settings window keeps it. Ledgerdemain remembers each owner's account in `~/.local/state/ledgerdemain/owners.json`, and stops reading the source if a name passes to another account.
 
 ## How it syncs
 

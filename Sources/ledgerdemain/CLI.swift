@@ -133,7 +133,9 @@ private func storeToken(_ paths: Paths, server: String?) {
         let input = getpass("Token for \(source.server) (not shown): ").map { String(cString: $0) }
         let token = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if token.isEmpty { fail("no token given") }
-        let issues = try GiteaClient(server: source.server, label: source.label, owners: source.owners, token: token).waitingIssues()
+        let client = GiteaClient(server: source.server, label: source.label, owners: source.owners, accounts: OwnerAccounts(), token: token)
+        try client.checkUserPermission()
+        let issues = try client.waitingIssues()
         try TokenStore.save(token, for: source.server)
         print("Stored in the keychain. \(Summary(issues).headline).")
     } catch {

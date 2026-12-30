@@ -174,9 +174,15 @@ final class SettingsModel: ObservableObject {
     /// it was canceled meanwhile. Runs in the background; returns the line to
     /// show.
     private func check(_ source: Source, _ current: Int, replacing old: Source? = nil, signIn: String? = nil, access: String) throws -> String? {
-        let client: IssueSource = source.service == .gitea
-            ? GiteaClient(server: source.server, label: source.label, owners: source.owners, token: access)
-            : GitHubClient(label: source.label, token: access)
+        let client: IssueSource
+        switch source.service {
+        case .gitea:
+            let gitea = GiteaClient(server: source.server, label: source.label, owners: source.owners, accounts: OwnerAccounts(), token: access)
+            try gitea.checkUserPermission()
+            client = gitea
+        case .github:
+            client = GitHubClient(label: source.label, token: access)
+        }
         let summary = Summary(try client.waitingIssues())
         // Cancel runs on the main thread too, so it comes before all of this or
         // after it
@@ -302,7 +308,7 @@ struct SettingsView: View {
                             prompt: model.editing == nil ? nil
                                 : Text(model.keepsToken ? "Leave empty to keep the current one" : "A new server needs its own token"))
                 HStack {
-                    Text("Make a token for all repositories with one permission, issue: Read.")
+                    Text("Make a token for all repositories with two permissions, issue: Read and user: Read.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let page = model.tokenPage { Link("Make a Token…", destination: page).font(.caption) }
                 }

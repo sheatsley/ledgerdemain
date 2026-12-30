@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - `owners` in the settings file limits a Gitea source to the repos of the users
   and organizations you name. Set it on a server that others use too.
+  Ledgerdemain remembers their accounts, and stops reading the source if a name
+  passes to another one.
 
 ### Changed
 
@@ -21,6 +23,8 @@ All notable changes to this project are documented here. The format follows
   server.
 - A source whose sign-in the keychain won't remove stays in the settings, with
   the reason.
+- A new Gitea token needs two permissions, issue: Read and user: Read. A source
+  without `owners` keeps syncing with the token it has.
 - **Cancel** in the settings keeps nothing of the check it stops.
 - `ledgerdemain sign-in` needs GitHub to be set up as a source.
 - Ledgerdemain remembers its list by its identifier, in

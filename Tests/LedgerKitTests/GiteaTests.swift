@@ -5,6 +5,9 @@ import FoundationNetworking
 import Testing
 @testable import LedgerKit
 
+/// For sources without owners, which have nothing to remember.
+let noAccounts = OwnerAccounts(path: "/nonexistent/owners.json")
+
 /// Answers requests from a list, and keeps what was asked.
 final class FakeServer {
     var answers: [(status: Int, body: String)]
@@ -21,7 +24,7 @@ final class FakeServer {
     }
 
     var client: GiteaClient {
-        GiteaClient(server: "https://g.example", label: "waiting-on-me", token: "secret", send: send)
+        GiteaClient(server: "https://g.example", label: "waiting-on-me", accounts: noAccounts, token: "secret", send: send)
     }
 
     var urls: [String] { requests.map { $0.url!.absoluteString } }
@@ -62,18 +65,69 @@ struct GiteaTests {
         #expect(try server.client.waitingIssues() == [])
     }
 
-    @Test func readsOnlyTheOwnersRepos() throws {
-        // The server is asked for each owner, and an answer about anyone else is dropped
-        let stray = json("theirs", 5).replacingOccurrences(of: #""owner": "me""#, with: #""owner": "them""#)
-        let server = FakeServer([(200, "[\(json("a", 1)), \(stray)]"), (200, "[]"), (200, "[]")])
-        let client = GiteaClient(server: "https://g.example", label: "waiting-on-me", owners: ["Me", "org"], token: "secret", send: server.send)
-        #expect(try client.waitingIssues().map(\.ref) == [ref("a", 1)])
-        #expect(server.urls.map { $0.components(separatedBy: "&page=")[1] } == ["1&owner=Me", "2&owner=Me", "1&owner=org"])
+    /// Runs with an empty record of accounts, and removes it.
+    func withAccounts(_ body: (OwnerAccounts) throws -> Void) throws {
+        let folder = NSTemporaryDirectory() + "ledgerdemain-" + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        try body(OwnerAccounts(path: folder + "/state/owners.json"))
+    }
 
-        // An owner that doesn't exist must not pass for one without issues
-        let missing = FakeServer([(400, "{}")])
-        #expect(throws: SourceError.unknownOwner("g.example", "nobody")) {
-            try GiteaClient(server: "https://g.example", label: "l", owners: ["nobody"], token: "secret", send: missing.send).waitingIssues()
+    func client(_ owners: [String], _ accounts: OwnerAccounts, _ server: FakeServer) -> GiteaClient {
+        GiteaClient(server: "https://g.example", label: "waiting-on-me", owners: owners, accounts: accounts, token: "secret", send: server.send)
+    }
+
+    @Test func readsOnlyTheOwnersRepos() throws {
+        try withAccounts { accounts in
+            // The server is asked for each owner, and an answer about anyone else is dropped
+            let stray = json("theirs", 5).replacingOccurrences(of: #""owner": "me""#, with: #""owner": "them""#)
+            let server = FakeServer([(200, #"{"id": 7}"#), (200, #"{"id": 8}"#), (200, "[\(json("a", 1)), \(stray)]"), (200, "[]"), (200, "[]")])
+            let issues = try client(["Me", "org"], accounts, server).waitingIssues()
+            #expect(issues.map(\.ref) == [ref("a", 1)])
+            #expect(server.urls.prefix(2) == ["https://g.example/api/v1/users/Me", "https://g.example/api/v1/users/org"])
+            #expect(server.urls.dropFirst(2).map { $0.components(separatedBy: "&page=")[1] } == ["1&owner=Me", "2&owner=Me", "1&owner=org"])
+
+            // An owner that doesn't exist, or was renamed, must not pass for one without issues
+            for status in [404, 307] {
+                #expect(throws: SourceError.unknownOwner("g.example", "nobody")) {
+                    try client(["nobody"], accounts, FakeServer([(status, "{}")])).waitingIssues()
+                }
+            }
+        }
+    }
+
+    @Test func readsNothingFromAnotherAccountWithAnOwnersName() throws {
+        func answers(_ id: Int) -> FakeServer { FakeServer([(200, "{\"id\": \(id)}"), (200, "[]")]) }
+        try withAccounts { accounts in
+            _ = try client(["me"], accounts, answers(7)).waitingIssues()
+            _ = try client(["Me"], accounts, answers(7)).waitingIssues()
+            for _ in 1...2 {
+                let server = answers(8)
+                #expect(throws: SourceError.ownerChanged("g.example", "me")) { try client(["me"], accounts, server).waitingIssues() }
+                #expect(server.requests.count == 1)  // no search
+            }
+            // Another server's accounts are its own
+            try accounts.check([("me", 8)], on: "h.example")
+
+            // Removing the owner and adding it again accepts the account
+            _ = try client([], accounts, FakeServer([(200, "[]")])).waitingIssues()
+            _ = try client(["me"], accounts, answers(8)).waitingIssues()
+
+            // A record that can't be read doesn't accept anyone
+            try Data("x".utf8).write(to: URL(fileURLWithPath: accounts.path))
+            #expect(throws: OwnerAccounts.Unreadable.self) { try client(["me"], accounts, answers(8)).waitingIssues() }
+        }
+    }
+
+    @Test func needsTheUserPermission() throws {
+        let missing = SourceError.needsUserPermission("g.example")
+        let server = FakeServer([(403, "{}")])
+        #expect(throws: missing) { try server.client.checkUserPermission() }
+        #expect(server.urls == ["https://g.example/api/v1/user"])
+        try FakeServer([(200, #"{"id": 7}"#)]).client.checkUserPermission()
+        #expect(throws: SourceError.unauthorized("g.example")) { try FakeServer([(401, "{}")]).client.checkUserPermission() }
+        // With owners, a sync needs it too
+        try withAccounts { accounts in
+            #expect(throws: missing) { try client(["me"], accounts, FakeServer([(403, "{}")])).waitingIssues() }
         }
     }
 

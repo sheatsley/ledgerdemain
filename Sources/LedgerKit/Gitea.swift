@@ -8,6 +8,7 @@ public struct GiteaClient: IssueSource {
     public let name: String
     public let label: String
     private let owners: [String]
+    private let accounts: OwnerAccounts
     private let api: String
     private let token: String
     private let send: Send
@@ -16,17 +17,44 @@ public struct GiteaClient: IssueSource {
     /// `server` is the address from the settings, such as
     /// `https://gitea.example.com`. `owners` limits the search to the repos of
     /// these users and organizations; none means every repo the token can
-    /// see, which includes everybody's public ones.
-    public init(server: String, label: String, owners: [String] = [], token: String, send: @escaping Send = HTTP.send) {
+    /// see, which includes everybody's public ones. `accounts` remembers who
+    /// they are.
+    public init(server: String, label: String, owners: [String] = [], accounts: OwnerAccounts, token: String, send: @escaping Send = HTTP.send) {
         name = Source.name(of: server)
         self.label = label
         self.owners = owners
+        self.accounts = accounts
         api = server + "/api/v1"
         self.token = token
         self.send = send
     }
 
+    /// Checks that the token has the permission to read users, which every
+    /// new token must have. Without `owners`, reading issues doesn't need it.
+    public func checkUserPermission() throws {
+        _ = try account("/user")
+    }
+
+    /// An account's ID, or nil when the server has none at this path. A
+    /// renamed account's old name redirects, so it counts as none.
+    private func account(_ path: String) throws -> Int? {
+        struct Account: Decodable { var id: Int }
+        let (status, body) = try get(path)
+        switch status {
+        case 301, 302, 307, 308, 404: return nil
+        case 403: throw SourceError.needsUserPermission(name)
+        default:
+            try check(status)
+            return (try HTTP.decode(body, from: name) as Account).id
+        }
+    }
+
     public func waitingIssues() throws -> [RemoteIssue] {
+        // Organizations are accounts too
+        try accounts.check(owners.map { owner in
+            guard let id = try account("/users/\(HTTP.escape(owner))") else { throw SourceError.unknownOwner(name, owner) }
+            return (owner, id)
+        }, on: name)
         var found: [IssueRef: RemoteIssue] = [:]
         // Each owner has a search, and a page limit, of its own, so nobody
         // else's issues can fill it

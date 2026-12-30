@@ -22,6 +22,10 @@ public enum SourceError: DescribedError, Equatable {
     case tooManyPages(String)
     /// The server has no user or organization with this name.
     case unknownOwner(String, String)
+    /// The token may not read users.
+    case needsUserPermission(String)
+    /// The name of an owner belongs to another account than before.
+    case ownerChanged(String, String)
 
     public var description: String {
         switch self {
@@ -31,6 +35,8 @@ public enum SourceError: DescribedError, Equatable {
         case .unreadable(let server, let why): return "can't read the answer from \(server): \(why)"
         case .tooManyPages(let server): return "\(server) returned more issues than expected"
         case .unknownOwner(let server, let owner): return "\(server) has no user or organization named \(owner). Check owners in the settings file"
+        case .needsUserPermission(let server): return "\(server) doesn't let this token read users. Make a token with issue: Read and user: Read, and set it in Ledgerdemain's settings"
+        case .ownerChanged(let server, let owner): return "\(owner) on \(server) is another account than before, so its issues aren't read. If that is right, remove \(owner) from owners in the settings file, sync, and add it again"
         }
     }
 }

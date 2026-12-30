@@ -41,7 +41,7 @@ final class Credentials {
         let stored = try tokens.token(for: source.server)
         switch source.service {
         case .gitea:
-            return GiteaClient(server: source.server, label: source.label, owners: source.owners, token: stored)
+            return GiteaClient(server: source.server, label: source.label, owners: source.owners, accounts: OwnerAccounts(), token: stored)
         case .github:
             guard var token = GitHubToken(stored: stored) else {
                 throw TokenError.keychain("the stored GitHub sign-in can't be read. Sign in again in Ledgerdemain's settings")
