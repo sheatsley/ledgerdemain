@@ -34,7 +34,7 @@ final class Credentials {
         let stored = try tokens.token(for: source.server)
         switch source.service {
         case .gitea:
-            return GiteaClient(server: source.server, label: source.label, token: stored)
+            return GiteaClient(server: source.server, label: source.label, owners: source.owners, token: stored)
         case .github:
             guard var token = GitHubToken(stored: stored) else {
                 throw TokenError.keychain("the stored GitHub sign-in can't be read. Sign in again in Ledgerdemain's settings")
@@ -149,7 +149,8 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
             guard let client = source.client else { continue }
             // A lookup that fails leaves the rest of this source's reminders as they are
             do {
-                for ref in issuesToLookUp(on: client.name, waiting: source.issues, existing: existing, exclude: source.source.exclude) {
+                for ref in issuesToLookUp(on: client.name, waiting: source.issues, existing: existing,
+                                                exclude: source.source.exclude, owners: source.source.owners) {
                     switch try client.lookUp(ref) {
                     case .ended: ended.insert(ref)
                     case .missing: warn("\(ref.key): can't find this issue any more; its reminder is left as it is")

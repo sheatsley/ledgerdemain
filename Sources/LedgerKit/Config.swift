@@ -16,14 +16,18 @@ public struct Source: Equatable {
     public var label: String
     /// Repos to skip, as `<repo>` or `<owner>/<repo>`.
     public var exclude: [String]
+    /// Gitea only: the users and organizations whose repos to read; empty for
+    /// every repo the token can see.
+    public var owners: [String]
 
     public static let gitHubServer = "https://github.com"
 
-    public init(service: Service, server: String? = nil, label: String, exclude: [String] = []) {
+    public init(service: Service, server: String? = nil, label: String, exclude: [String] = [], owners: [String] = []) {
         self.service = service
         self.server = service == .github ? Source.gitHubServer : server ?? ""
         self.label = label
         self.exclude = exclude
+        self.owners = owners
     }
 
     /// The server as reminder keys and the keychain name it: the address
@@ -103,9 +107,10 @@ public struct Config: Equatable {
     ///     service = "gitea"                # gitea or github
     ///     server = "https://gitea.example.com"  # Gitea only
     ///     label = "waiting-on-me"          # issues with this label
+    ///     owners = ["me", "my-org"]        # Gitea only: whose repos to read (default all)
     ///     exclude = ["scratch"]            # repos to skip (default none)
     ///
-    /// The short form, with `server`, `label` and `exclude` at the top and no
+    /// The short form, with `server`, `label`, `owners` and `exclude` at the top and no
     /// `[[source]]`, is one Gitea source.
     public static func parse(_ text: String) throws -> Config {
         var config = Config()
@@ -143,10 +148,10 @@ public struct Config: Equatable {
         }
         if !top.isEmpty {
             // The short form: one Gitea source
-            if let (line, _) = top.first(where: { !["server", "label", "exclude"].contains($0.key) })?.value {
+            if let (line, _) = top.first(where: { !["server", "label", "owners", "exclude"].contains($0.key) })?.value {
                 throw Error(line, "unknown key; expected list, or [[source]]")
             }
-            if let table = tables.first { throw Error(table.line, "put server, label and exclude in a [[source]] too") }
+            if let table = tables.first { throw Error(table.line, "put server, label, owners and exclude in a [[source]] too") }
             top["service"] = (0, "\"gitea\"")
             tables = [(0, top)]
         }
@@ -180,8 +185,16 @@ public struct Config: Equatable {
             throw Error(label.line, error.description)
         }
         let exclude = try take("exclude").map { try parseStringArray($0.value, line: $0.line) } ?? []
-        if let (line, _) = values.first?.value { throw Error(line, "unknown key; a source has service, server, label and exclude") }
-        return Source(service: kind, server: server, label: checked, exclude: exclude)
+        var owners: [String] = []
+        if let (line, value) = take("owners") {
+            if kind == .github { throw Error(line, "a GitHub source has no owners; its GitHub App is installed on the accounts to read") }
+            owners = try parseStringArray(value, line: line)
+            if owners.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty || $0.contains("/") }) {
+                throw Error(line, "owners are names of users or organizations, like [\"octo\"]")
+            }
+        }
+        if let (line, _) = values.first?.value { throw Error(line, "unknown key; a source has service, server, label, owners and exclude") }
+        return Source(service: kind, server: server, label: checked, exclude: exclude, owners: owners)
     }
 
     /// The config as the setup window writes it.
@@ -192,6 +205,7 @@ public struct Config: Equatable {
             lines += ["", "[[source]]", "service = \(Config.quote(source.service.rawValue))"]
             if source.service == .gitea { lines.append("server = \(Config.quote(source.server))") }
             lines.append("label = \(Config.quote(source.label))")
+            if !source.owners.isEmpty { lines.append("owners = [\(source.owners.map(Config.quote).joined(separator: ", "))]") }
             if !source.exclude.isEmpty { lines.append("exclude = [\(source.exclude.map(Config.quote).joined(separator: ", "))]") }
         }
         return lines.joined(separator: "\n") + "\n"

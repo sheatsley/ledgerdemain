@@ -43,7 +43,7 @@ struct ConfigTests {
 
     @Test func writtenFileReadsBack() throws {
         let config = Config(sources: [
-            Source(service: .gitea, server: "https://g.example/git", label: "a \"b\" \\ c", exclude: ["x", "me/y"]),
+            Source(service: .gitea, server: "https://g.example/git", label: "a \"b\" \\ c", exclude: ["x", "me/y"], owners: ["me", "my-org"]),
             Source(service: .github, label: "waiting-on-me"),
         ], list: "Mine")
         #expect(try parse(config.text) == config)
@@ -88,6 +88,9 @@ struct ConfigTests {
             "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [\"a\" \"b\"]",  // missing comma
             "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [\"a\"",  // unterminated list
             "[[source]]\nservice = \"github\"\nlabel = \"l\"\nexclude = [\"a]",   // unterminated string
+            "[[source]]\nservice = \"github\"\nlabel = \"l\"\nowners = [\"me\"]",  // GitHub has none
+            gitea + "server = \"https://g.example\"\nowners = [\"\"]",      // empty owner
+            gitea + "server = \"https://g.example\"\nowners = [\"me/a\"]",  // a repo
             "list = \"\"",                 // empty list name
             "list = x",                    // unquoted
             "lsit = \"x\"",                // typo

@@ -62,6 +62,21 @@ struct GiteaTests {
         #expect(try server.client.waitingIssues() == [])
     }
 
+    @Test func readsOnlyTheOwnersRepos() throws {
+        // The server is asked for each owner, and an answer about anyone else is dropped
+        let stray = json("theirs", 5).replacingOccurrences(of: #""owner": "me""#, with: #""owner": "them""#)
+        let server = FakeServer([(200, "[\(json("a", 1)), \(stray)]"), (200, "[]"), (200, "[]")])
+        let client = GiteaClient(server: "https://g.example", label: "waiting-on-me", owners: ["Me", "org"], token: "secret", send: server.send)
+        #expect(try client.waitingIssues().map(\.ref) == [ref("a", 1)])
+        #expect(server.urls.map { $0.components(separatedBy: "&page=")[1] } == ["1&owner=Me", "2&owner=Me", "1&owner=org"])
+
+        // An owner that doesn't exist must not pass for one without issues
+        let missing = FakeServer([(400, "{}")])
+        #expect(throws: SourceError.unknownOwner("g.example", "nobody")) {
+            try GiteaClient(server: "https://g.example", label: "l", owners: ["nobody"], token: "secret", send: missing.send).waitingIssues()
+        }
+    }
+
     @Test func searchErrors() {
         for (status, error) in [(401, SourceError.unauthorized("g.example")), (403, .forbidden("g.example")), (302, .status("g.example", 302)), (500, .status("g.example", 500))] {
             #expect(throws: error) { try FakeServer([(status, "{}")]).client.waitingIssues() }

@@ -11,6 +11,7 @@ list = "ledgerdemain"
 service = "gitea"
 server = "https://gitea.example.com"
 label = "waiting-on-me"  # open issues with this label become reminders
+# owners = ["me", "my-org"]  # Gitea only: read just their repos; set it on a server others use too
 exclude = []             # repos to skip, as "repo" or "owner/repo"
 
 [[source]]

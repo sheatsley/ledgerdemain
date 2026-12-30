@@ -111,14 +111,14 @@ public enum SyncAction: Equatable {
 /// The issues to look up one by one before planning: those that have a
 /// reminder but were not among the waiting ones. A reminder is completed only
 /// when its own issue says so, so a search that comes back short (a token
-/// with less access, say) completes nothing. Excluded repos, and servers other
-/// than `server`, are left alone.
-public func issuesToLookUp(on server: String, waiting: [RemoteIssue], existing: [ExistingReminder], exclude: [String]) -> [IssueRef] {
+/// with less access, say) completes nothing. Excluded repos, those of other
+/// owners than `owners`, and servers other than `server`, are left alone.
+public func issuesToLookUp(on server: String, waiting: [RemoteIssue], existing: [ExistingReminder], exclude: [String], owners: [String] = []) -> [IssueRef] {
     let found = Set(waiting.map(\.ref))
     var seen = Set<IssueRef>()
     return existing.compactMap { reminder in
         guard !reminder.hasEnded, let ref = IssueRef(key: reminder.key), ref.server == server, !found.contains(ref),
-              !isExcluded(ref, exclude), seen.insert(ref).inserted else { return nil }
+              !isExcluded(ref, exclude), isCovered(ref, by: owners), seen.insert(ref).inserted else { return nil }
         return ref
     }
 }
@@ -126,6 +126,12 @@ public func issuesToLookUp(on server: String, waiting: [RemoteIssue], existing: 
 /// True when `exclude` lists the repo, as `<repo>` or `<owner>/<repo>`.
 public func isExcluded(_ ref: IssueRef, _ exclude: [String]) -> Bool {
     exclude.contains(ref.repo) || exclude.contains("\(ref.owner)/\(ref.repo)")
+}
+
+/// True when the repo belongs to one of `owners`, whatever their case, as on
+/// the server; or to anyone, when there are none.
+public func isCovered(_ ref: IssueRef, by owners: [String]) -> Bool {
+    owners.isEmpty || owners.contains { $0.lowercased() == ref.owner.lowercased() }
 }
 
 /// Works out what to change in Reminders.

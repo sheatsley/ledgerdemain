@@ -78,6 +78,8 @@ struct SyncTests {
         for exclude in [["skipped"], ["me/skipped"]] {
             #expect(issuesToLookUp(on: "g.example", waiting: [issue(1)], existing: existing, exclude: exclude) == [ref(2), ref(3), ref(5)])
         }
+        #expect(issuesToLookUp(on: "g.example", waiting: [issue(1)], existing: existing, exclude: ["skipped"], owners: ["Me"]) == [ref(2), ref(3), ref(5)])
+        #expect(issuesToLookUp(on: "g.example", waiting: [issue(1)], existing: existing, exclude: [], owners: ["them"]) == [])
         #expect(issuesToLookUp(on: "other.example", waiting: [], existing: existing, exclude: []) == [])
         #expect(issuesToLookUp(on: "g.example", waiting: [issue(1)], existing: existing, exclude: ["you/skipped"]).contains(ref(1, repo: "skipped")))
     }

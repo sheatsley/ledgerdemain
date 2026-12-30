@@ -111,7 +111,7 @@ private func storeToken(_ paths: Paths, server: String?) {
         }
         let token = (input ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if token.isEmpty { fail("no token given") }
-        let issues = try GiteaClient(server: source.server, label: source.label, token: token).waitingIssues()
+        let issues = try GiteaClient(server: source.server, label: source.label, owners: source.owners, token: token).waitingIssues()
         try TokenStore.save(token, for: source.server)
         print("Stored in the keychain. \(Summary(issues).headline).")
     } catch {
@@ -179,7 +179,8 @@ private func status(_ paths: Paths) {
     print("config     \(paths.config)\(FileManager.default.fileExists(atPath: paths.config) ? "" : " (none)")")
     for source in config.sources {
         let skipping = source.exclude.isEmpty ? "" : ", skipping \(source.exclude.joined(separator: ", "))"
-        print("source     \(source.service.title) \(source.name), label \(source.label)\(skipping)")
+        let owners = source.owners.isEmpty ? "" : ", repos of \(source.owners.joined(separator: ", "))"
+        print("source     \(source.service.title) \(source.name), label \(source.label)\(owners)\(skipping)")
     }
     if config.sources.isEmpty { print("source     none") }
     print("list       \(config.list)")

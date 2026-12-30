@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `owners` in the settings file limits a Gitea source to the repos of the users
+  and organizations you name. Set it on a server that others use too.
+
 ### Changed
 
 - Changing a Gitea source's server in the settings needs a token for the new

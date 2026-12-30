@@ -111,7 +111,7 @@ final class SettingsModel: ObservableObject {
             return
         }
         let old = edited
-        let source = Source(service: service, server: server, label: label, exclude: old?.exclude ?? [])
+        let source = Source(service: service, server: server, label: label, exclude: old?.exclude ?? [], owners: old?.owners ?? [])
         attempt += 1
         let current = attempt
         let token = self.token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -175,7 +175,7 @@ final class SettingsModel: ObservableObject {
     /// show.
     private func check(_ source: Source, _ current: Int, replacing old: Source? = nil, signIn: String? = nil, access: String) throws -> String? {
         let client: IssueSource = source.service == .gitea
-            ? GiteaClient(server: source.server, label: source.label, token: access)
+            ? GiteaClient(server: source.server, label: source.label, owners: source.owners, token: access)
             : GitHubClient(label: source.label, token: access)
         let summary = Summary(try client.waitingIssues())
         // Cancel runs on the main thread too, so it comes before all of this or

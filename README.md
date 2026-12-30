@@ -71,10 +71,13 @@ list = "ledgerdemain"                  # the Reminders list
 service = "gitea"                      # "gitea" or "github"
 server = "https://gitea.example.com"   # Gitea only
 label = "waiting-on-me"                # sync open issues with this label
+owners = ["me", "my-org"]              # Gitea only: read just these users' and organizations' repos
 exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo"
 ```
 
 `--config PATH` or `$LEDGERDEMAIN_CONFIG` reads another file (the app reads only the default path). Changes apply at the next sync.
+
+Without `owners`, a Gitea source reads every repo the token can see, and that includes the public repos of everyone on the server. On a server that others use too, list the owners whose issues you want. It's set only in the file; the settings window keeps it.
 
 ## How it syncs
 

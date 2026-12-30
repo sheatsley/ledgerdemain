@@ -7,16 +7,20 @@ import FoundationNetworking
 public struct GiteaClient: IssueSource {
     public let name: String
     public let label: String
+    private let owners: [String]
     private let api: String
     private let token: String
     private let send: Send
     private static let maxPages = 100
 
     /// `server` is the address from the settings, such as
-    /// `https://gitea.example.com`.
-    public init(server: String, label: String, token: String, send: @escaping Send = HTTP.send) {
+    /// `https://gitea.example.com`. `owners` limits the search to the repos of
+    /// these users and organizations; none means every repo the token can
+    /// see, which includes everybody's public ones.
+    public init(server: String, label: String, owners: [String] = [], token: String, send: @escaping Send = HTTP.send) {
         name = Source.name(of: server)
         self.label = label
+        self.owners = owners
         api = server + "/api/v1"
         self.token = token
         self.send = send
@@ -24,13 +28,22 @@ public struct GiteaClient: IssueSource {
 
     public func waitingIssues() throws -> [RemoteIssue] {
         var found: [IssueRef: RemoteIssue] = [:]
+        // Each owner has a search, and a page limit, of its own, so nobody
+        // else's issues can fill it
+        if owners.isEmpty { try search(owner: nil, into: &found) }
+        for owner in owners { try search(owner: owner, into: &found) }
+        return sortedIssues(found.filter { isCovered($0.key, by: owners) })
+    }
+
+    private func search(owner: String?, into found: inout [IssueRef: RemoteIssue]) throws {
         for page in 1...Self.maxPages {
             let (status, body) = try get("/repos/issues/search", [
                 ("type", "issues"), ("state", "open"), ("labels", label), ("limit", "50"), ("page", "\(page)"),
-            ])
+            ] + (owner.map { [("owner", $0)] } ?? []))
+            if let owner, status == 400 { throw SourceError.unknownOwner(name, owner) }
             try check(status)
             let answers: [Answer] = try HTTP.decode(body, from: name)
-            if answers.isEmpty { return sortedIssues(found) }
+            if answers.isEmpty { return }
             // Gitea ignores a label that exists nowhere and returns every
             // issue, so check the label here too
             for issue in answers.map({ $0.issue(on: name) }) where issue.isWaiting(label: label) { found[issue.ref] = issue }
