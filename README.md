@@ -78,7 +78,7 @@ exclude = ["sandbox"]                  # repos to skip, as "repo" or "owner/repo
 
 ## How it syncs
 
-- A reminder belongs to ledgerdemain when its URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched. Moving a reminder to another list is fine; moving it to another section lasts until the next sync.
+- Ledgerdemain makes its own list, and remembers it and the reminders it has had there in `~/.local/state/ledgerdemain/reminders.json`. Each one's URL is `ledgerdemain://item/<server>/<owner>/<repo>/<number>`, such as `github.com/octo/app/12`. Other reminders are never touched, whatever their URL. If Reminders already has a list with that name that doesn't look like Ledgerdemain's, the sync stops and says so: rename that list, or set another name with `list`. Moving a reminder to another list is fine; moving it to another section lasts until the next sync.
 - Each reminder goes in a section named after its repo, titled with the issue's title. Sections are in alphabetical order. The list mirrors the issues: a reminder moved to another section, or out of one, goes back at the next sync, and so does the order of the sections. Sections use Apple's private ReminderKit framework, which a macOS update can change; then reminders stay outside sections, titled `<repo>: <issue title>`. See [docs/sections.md](docs/sections.md).
 - The issue's other labels are added to the reminder's notes as hashtags (`#decide`). Other apps can't set Reminders' own tags.
 - Completing a reminder yourself is respected: it stays completed while the issue is still waiting. It doesn't close the issue; Ledgerdemain only reads.

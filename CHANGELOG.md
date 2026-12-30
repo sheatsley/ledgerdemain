@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
   the reason.
 - **Cancel** in the settings keeps nothing of the check it stops.
 - `ledgerdemain sign-in` needs GitHub to be set up as a source.
+- Ledgerdemain remembers its list and its reminders by their identifiers, in
+  `~/.local/state/ledgerdemain/reminders.json`. Reminders you moved to another
+  list are still kept up to date.
+- If Reminders already has a list with the configured name that doesn't look
+  like Ledgerdemain's, the sync stops and says so.
 
 ## [0.5.0] - 2026-12-19
 

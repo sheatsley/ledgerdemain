@@ -65,7 +65,8 @@ public enum ReminderAddress {
     }
 }
 
-/// A reminder that ledgerdemain created earlier, as Reminders has it now.
+/// A reminder with ledgerdemain's address, as Reminders has it now.
+/// `ownReminders` tells which ones ledgerdemain made.
 public struct ExistingReminder: Equatable {
     /// The last line of the notes once the issue stopped waiting. It tells a
     /// reminder whose issue ended, and may come back, from one that the user
@@ -78,13 +79,16 @@ public struct ExistingReminder: Equatable {
     public var title: String
     public var notes: String
     public var isCompleted: Bool
+    /// The identifier of the list it is in.
+    public var list: String
 
-    public init(handle: String, key: String, title: String, notes: String, isCompleted: Bool) {
+    public init(handle: String, key: String, title: String, notes: String, isCompleted: Bool, list: String = "") {
         self.handle = handle
         self.key = key
         self.title = title
         self.notes = notes
         self.isCompleted = isCompleted
+        self.list = list
     }
 
     /// True once ledgerdemain has completed this reminder for good reason

@@ -13,6 +13,9 @@ struct Paths {
     func loadConfig() throws -> Config {
         try Config.load(path: config, required: explicitConfig != nil)
     }
+
+    /// Which list and reminders are ledgerdemain's.
+    var ownership: String { OwnershipRecord.defaultPath() }
 }
 
 struct NoSources: DescribedError {
@@ -100,7 +103,8 @@ func errorText(_ reads: [SourceRead]) -> String? {
 /// outcome for `status` and the menu (not for a dry run) and returns it.
 @discardableResult
 func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (String) -> Void, warn: (String) -> Void) -> SyncRecord {
-    var summary = SyncRecord.load(path: paths.state)?.summary
+    let last = SyncRecord.load(path: paths.state)
+    var summary = last?.summary
     func finish(changes: Int = 0, error: String? = nil) -> SyncRecord {
         let record = SyncRecord(date: Date(), error: error, changes: changes, summary: summary)
         guard !dryRun else { return record }
@@ -116,7 +120,30 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
 
         let store = RemindersStore()
         try store.requestAccess()
-        let existing = store.managedReminders()
+
+        // Which list and which reminders are ledgerdemain's
+        let desired = read.flatMap { source in source.issues.map { DesiredReminder($0, label: source.source.label, list: config.list) } }
+        let addressed = store.addressedReminders()
+        let record = OwnershipRecord.load(path: paths.ownership)
+        if case .use(let id) = try chooseList(named: config.list, from: store.lists(), existing: addressed, desired: desired,
+                                              record: record, synced: last != nil && last?.error == nil) {
+            store.listID = id
+        }
+        let existing = ownReminders(addressed, desired: desired, listID: store.listID, record: record)
+        if existing.count < addressed.count {
+            warn("\(plural(addressed.count - existing.count, "reminder")) with a ledgerdemain address in other lists left alone: Ledgerdemain didn't make them")
+        }
+        /// Remembers the list and the reminders that are ledgerdemain's now.
+        func remember(_ own: [ExistingReminder]) {
+            guard !dryRun, let id = store.listID else { return }
+            // Reminders that are gone stay on record: they may come back with their account
+            let now = OwnershipRecord(listName: config.list, listID: id,
+                                      reminders: (record?.reminders ?? []).union(own.map(\.handle)))
+            guard now != record else { return }
+            do { try now.save(path: paths.ownership) } catch { warn("can't save which reminders are Ledgerdemain's: \(error.localizedDescription)") }
+        }
+        remember(existing)
+
         var ended = Set<IssueRef>()
         for source in read {
             guard let client = source.client else { continue }
@@ -134,7 +161,6 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
             }
         }
 
-        let desired = read.flatMap { source in source.issues.map { DesiredReminder($0, label: source.source.label, list: config.list) } }
         let actions = planSync(desired: desired, existing: existing, ended: ended)
         let verb = dryRun ? "would " : ""
         for action in actions {
@@ -146,6 +172,9 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
             }
         }
         if !dryRun && !actions.isEmpty { try store.apply(actions) }
+        let now = dryRun ? existing
+            : ownReminders(store.addressedReminders(), desired: desired, listID: store.listID, record: record)
+        remember(now)
 
         // Reminders mirror the issues: put each open one in its repo's
         // section, or back there if it was moved. Without ReminderKit they
@@ -156,7 +185,6 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
                 if case .create(let want) = action { return want.key }
                 return nil
             })
-            let now = dryRun ? existing : store.managedReminders()
             let placements = sectionPlacements(desired: desired, existing: now, created: dryRun ? [] : created)
             let sections = Dictionary(placements.map { ($0.key, $0.section) }, uniquingKeysWith: { first, _ in first })
             let outcome = placeInSections(placements, store: store, apply: !dryRun)

@@ -4,24 +4,31 @@ import Foundation
 import LedgerKit
 import ReminderKitBridge
 
-/// Reads and writes the reminders ledgerdemain manages. A reminder is
-/// managed when its URL is `ledgerdemain://item/<key>`; every other
-/// reminder is ignored. Sections go through `ReminderKitBridge`.
+/// Reads and writes the reminders ledgerdemain manages. Only those whose URL
+/// is `ledgerdemain://item/<key>` are read; which of them are ledgerdemain's
+/// is for LedgerKit to say (`ownReminders`). Sections go through
+/// `ReminderKitBridge`.
 final class RemindersStore {
     static let urlPrefix = "ledgerdemain://item/"
     private static let keyCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~/"))
 
     private let store = EKEventStore()
     private var reminders: [String: EKReminder] = [:]
+    /// The identifier of the list new reminders go to; nil until it exists.
+    /// `apply` creates it.
+    var listID: String?
 
     enum Failure: DescribedError {
         case accessDenied
         case noSource
         case notFound
+        case noList(String)
         var description: String {
             switch self {
             case .notFound:
                 return "the reminder isn't in Reminders any more"
+            case .noList(let id):
+                return "Ledgerdemain's list (\(id)) isn't in Reminders any more"
             case .accessDenied:
                 return "no access to Reminders. Allow it in System Settings > Privacy & Security > Reminders, for Ledgerdemain or, when run from a terminal, for the terminal app"
             case .noSource:
@@ -88,8 +95,17 @@ final class RemindersStore {
         if !granted { throw Failure.accessDenied }
     }
 
-    /// Every managed reminder, in any list, completed or not.
-    func managedReminders() -> [ExistingReminder] {
+    /// Every reminders list.
+    func lists() -> [ReminderList] {
+        let account = store.defaultCalendarForNewReminders()?.source?.sourceIdentifier
+        return store.calendars(for: .reminder).map {
+            ReminderList(id: $0.calendarIdentifier, name: $0.title, isInDefaultAccount: account != nil && $0.source?.sourceIdentifier == account)
+        }
+    }
+
+    /// Every reminder with ledgerdemain's address, in any list, completed or
+    /// not.
+    func addressedReminders() -> [ExistingReminder] {
         let predicate = store.predicateForReminders(in: nil)
         let done = DispatchSemaphore(value: 0)
         var all: [EKReminder] = []
@@ -104,7 +120,8 @@ final class RemindersStore {
             let handle = reminder.calendarItemIdentifier
             reminders[handle] = reminder
             result.append(ExistingReminder(handle: handle, key: key, title: reminder.title ?? "",
-                                           notes: reminder.notes ?? "", isCompleted: reminder.isCompleted))
+                                           notes: reminder.notes ?? "", isCompleted: reminder.isCompleted,
+                                           list: reminder.calendar?.calendarIdentifier ?? ""))
         }
         return result
     }
@@ -114,7 +131,7 @@ final class RemindersStore {
             switch action {
             case .create(let want):
                 let reminder = EKReminder(eventStore: store)
-                reminder.calendar = try calendar(named: want.list)
+                reminder.calendar = try list(named: want.list)
                 reminder.title = want.title
                 reminder.notes = want.notes.isEmpty ? nil : want.notes
                 reminder.url = Self.url(forKey: want.key)
@@ -151,10 +168,11 @@ final class RemindersStore {
         try store.commit()
     }
 
-    /// The reminders list with this name, created in the default account
-    /// if it doesn't exist.
-    private func calendar(named name: String) throws -> EKCalendar {
-        if let found = store.calendars(for: .reminder).first(where: { $0.title == name }) {
+    /// Ledgerdemain's list, created in the default account with this name if
+    /// there is none yet.
+    private func list(named name: String) throws -> EKCalendar {
+        if let listID {
+            guard let found = ownList else { throw Failure.noList(listID) }
             return found
         }
         guard let source = store.defaultCalendarForNewReminders()?.source
@@ -165,7 +183,12 @@ final class RemindersStore {
         calendar.title = name
         calendar.source = source
         try store.saveCalendar(calendar, commit: true)
+        listID = calendar.calendarIdentifier
         return calendar
+    }
+
+    private var ownList: EKCalendar? {
+        listID.flatMap { id in store.calendars(for: .reminder).first { $0.calendarIdentifier == id } }
     }
 }
 
@@ -184,12 +207,12 @@ extension RemindersStore: SectionStore {
 }
 extension RemindersStore: SectionOrderStore {
     func sections(inList name: String) throws -> [ListSection] {
-        guard let list = store.calendars(for: .reminder).first(where: { $0.title == name }) else { return [] }
+        guard let list = ownList else { return [] }
         return try LDRSections.sections(inList: list.calendarIdentifier).map { ListSection(id: $0.identifier, name: $0.name) }
     }
 
     func orderSections(inList name: String, ids: [String]) throws {
-        guard let list = store.calendars(for: .reminder).first(where: { $0.title == name }) else { throw Failure.notFound }
+        guard let list = ownList else { throw Failure.noList(name) }
         try LDRSections.orderSections(inList: list.calendarIdentifier, identifiers: ids)
     }
 }
