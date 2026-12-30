@@ -66,7 +66,7 @@ public enum ReminderAddress {
 }
 
 /// A reminder with ledgerdemain's address, as Reminders has it now.
-/// `ownReminders` tells which ones ledgerdemain made.
+/// `ownReminders` tells which ones are ledgerdemain's.
 public struct ExistingReminder: Equatable {
     /// The last line of the notes once the issue stopped waiting. It tells a
     /// reminder whose issue ended, and may come back, from one that the user

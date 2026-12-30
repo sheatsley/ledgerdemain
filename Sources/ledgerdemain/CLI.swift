@@ -23,6 +23,7 @@ commands:
   show            print every waiting issue
   sync            update Reminders to match the issues
   sync --dry-run  print what sync would change, without changing anything
+  use-list        say which list is Ledgerdemain's, when sync asks
   token [SERVER]  check a Gitea token and store it in the keychain
   sign-in         sign in to GitHub again, once it is set up as a source
   --version       print the version
@@ -70,7 +71,7 @@ func runCLI(_ arguments: [String]) -> Never {
             #endif
         case "--dry-run", "-n":
             dryRun = true
-        case "token", "sign-in", "status", "show", "sync":
+        case "token", "sign-in", "status", "show", "sync", "use-list":
             guard command == nil else { fail("one command at a time\n\(usage)", code: 2) }
             command = arg
         case _ where command == "token" && server == nil && !arg.hasPrefix("-"):
@@ -96,6 +97,8 @@ func runCLI(_ arguments: [String]) -> Never {
         status(paths)
     case "show":
         show(paths)
+    case "use-list":
+        useList(paths)
     default:
         #if canImport(EventKit)
         let record = runSync(paths, credentials: Credentials(paths), dryRun: dryRun, say: { print($0) }, warn: warn)
@@ -175,6 +178,37 @@ private func signIn(_ paths: Paths) {
     }
     #else
     fail("sign-in needs macOS (the keychain)")
+    #endif
+}
+
+/// Asks which list with the configured name is ledgerdemain's, and remembers it.
+private func useList(_ paths: Paths) {
+    #if canImport(EventKit)
+    if isatty(STDIN_FILENO) == 0 { fail("use-list asks a question, so it only works in a terminal", code: 2) }
+    do {
+        let name = try paths.loadConfig().list
+        let store = RemindersStore()
+        try store.requestAccess()
+        let lists = store.lists().filter { $0.name == name }
+        if lists.isEmpty { fail("Reminders has no list named \(name); the next sync makes it") }
+        let reminders = store.addressedReminders()
+        print("Ledgerdemain will write your issues to the list you choose, and complete and change its own reminders there. Don't choose one that somebody else shares with you.")
+        for (index, list) in lists.enumerated() {
+            let count = ownReminders(reminders, listID: list.id).count
+            print("  \(index + 1)  \(list.name) in \(list.account), \(plural(count, "reminder")) with Ledgerdemain's address")
+        }
+        print("Which one is Ledgerdemain's? Type its number, or press Return for none: ", terminator: "")
+        fflush(stdout)
+        guard let choice = readLine().flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), lists.indices.contains(choice - 1) else {
+            fail("nothing changed")
+        }
+        try OwnershipRecord(listName: name, listID: lists[choice - 1].id).save(path: paths.ownership)
+        print("Ledgerdemain uses that list from the next sync.")
+    } catch {
+        fail(error.localizedDescription)
+    }
+    #else
+    fail("use-list needs macOS (EventKit)")
     #endif
 }
 

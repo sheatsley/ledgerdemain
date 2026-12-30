@@ -120,6 +120,11 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
     }
     do {
         let config = try paths.loadConfig()
+        let record = OwnershipRecord.load(path: paths.ownership)
+        if record == nil && last == nil && !dryRun {
+            // The first sync ever: there is no list of an older version to look for, now or later
+            try OwnershipRecord(listName: config.list, listID: nil).save(path: paths.ownership)
+        }
         let reads = try readSources(config, credentials)
         let read = reads.filter { $0.client != nil }
         if read.isEmpty { return finish(error: errorText(reads)) }
@@ -128,28 +133,25 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
         let store = RemindersStore()
         try store.requestAccess()
 
-        // Which list and which reminders are ledgerdemain's
+        // Which list is ledgerdemain's, and so which reminders
         let desired = read.flatMap { source in source.issues.map { DesiredReminder($0, label: source.source.label, list: config.list) } }
         let addressed = store.addressedReminders()
-        let record = OwnershipRecord.load(path: paths.ownership)
         if case .use(let id) = try chooseList(named: config.list, from: store.lists(), existing: addressed, desired: desired,
-                                              record: record, synced: last != nil && last?.error == nil) {
+                                              record: record, updating: last != nil) {
             store.listID = id
         }
-        let existing = ownReminders(addressed, desired: desired, listID: store.listID, record: record)
+        let existing = ownReminders(addressed, listID: store.listID)
         if existing.count < addressed.count {
-            warn("\(plural(addressed.count - existing.count, "reminder")) with a ledgerdemain address in other lists left alone: Ledgerdemain didn't make them")
+            warn("\(plural(addressed.count - existing.count, "reminder")) with a ledgerdemain address in other lists left alone")
         }
-        /// Remembers the list and the reminders that are ledgerdemain's now.
-        func remember(_ own: [ExistingReminder]) {
-            guard !dryRun, let id = store.listID else { return }
-            // Reminders that are gone stay on record: they may come back with their account
-            let now = OwnershipRecord(listName: config.list, listID: id,
-                                      reminders: (record?.reminders ?? []).union(own.map(\.handle)))
-            guard now != record else { return }
-            do { try now.save(path: paths.ownership) } catch { warn("can't save which reminders are Ledgerdemain's: \(error.localizedDescription)") }
+        /// Remembers which list is ledgerdemain's now. One that is gone stays
+        /// on record until there is another: it may come back with its account.
+        func remember() throws {
+            if store.listID == nil && record != nil { return }
+            let now = OwnershipRecord(listName: config.list, listID: store.listID)
+            if !dryRun && now != record { try now.save(path: paths.ownership) }
         }
-        remember(existing)
+        try remember()
 
         var ended = Set<IssueRef>()
         for source in read {
@@ -179,10 +181,12 @@ func runSync(_ paths: Paths, credentials: Credentials, dryRun: Bool, say: (Strin
             case .complete(_, let key, let title, _): say("\(verb)complete \(key): \(title)")
             }
         }
-        if !dryRun && !actions.isEmpty { try store.apply(actions) }
-        let now = dryRun ? existing
-            : ownReminders(store.addressedReminders(), desired: desired, listID: store.listID, record: record)
-        remember(now)
+        if !dryRun && !actions.isEmpty {
+            // The list may be new, also when a later step of this failed
+            defer { try? remember() }
+            try store.apply(actions)
+        }
+        let now = dryRun ? existing : ownReminders(store.addressedReminders(), listID: store.listID)
 
         // Reminders mirror the issues: put each open one in its repo's
         // section, or back there if it was moved. Without ReminderKit they

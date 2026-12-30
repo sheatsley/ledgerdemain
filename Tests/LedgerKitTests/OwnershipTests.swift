@@ -25,8 +25,8 @@ struct OwnershipTests {
     let elsewhere = ReminderList(id: "elsewhere", name: "L", isInDefaultAccount: false)
 
     func choose(_ lists: [ReminderList], _ existing: [ExistingReminder] = [], desired: [DesiredReminder] = [],
-                record: OwnershipRecord? = nil, synced: Bool = false) throws -> ListChoice {
-        try chooseList(named: "L", from: lists, existing: existing, desired: desired, record: record, synced: synced)
+                record: OwnershipRecord? = nil, updating: Bool = false) throws -> ListChoice {
+        try chooseList(named: "L", from: lists, existing: existing, desired: desired, record: record, updating: updating)
     }
 
     // MARK: - The list
@@ -37,65 +37,62 @@ struct OwnershipTests {
         renamed.name = "Issues"
         #expect(try choose([other, own], record: record) == .use(id: "own"))
         #expect(try choose([other, renamed], record: record) == .use(id: "own"))
-        // Deleted, or another name in the settings: look by name again
+        // Renamed in Reminders and in the settings
+        #expect(try chooseList(named: "Issues", from: [renamed], existing: [], desired: [], record: record, updating: false) == .use(id: "own"))
+        // Deleted, or another name in the settings
         #expect(try choose([], record: record) == .create)
-        #expect(try chooseList(named: "M", from: [own], existing: [], desired: [], record: record, synced: true) == .create)
+        #expect(try chooseList(named: "M", from: [own], existing: [], desired: [], record: record, updating: false) == .create)
     }
 
-    @Test func recognizesItsListWithoutARecord() throws {
-        #expect(try choose([]) == .create)
+    @Test func findsTheListOfAVersionWithoutARecord() throws {
+        #expect(try choose([], updating: true) == .create)
         // By a waiting issue's reminder, whatever else has the name
         #expect(try choose([other, elsewhere, own], [have("h", 1, list: "own"), forged("f", 1, list: "other")],
-                           desired: [want(1)], synced: true) == .use(id: "own"))
+                           desired: [want(1)], updating: true) == .use(id: "own"))
         // With nothing waiting, by its older reminders
-        #expect(try choose([own], [have("h", 1, list: "own", done: true)], synced: true) == .use(id: "own"))
+        #expect(try choose([own], [have("h", 1, list: "own", done: true)], updating: true) == .use(id: "own"))
     }
 
-    @Test func refusesAListThatMayNotBeItsOwn() {
-        #expect(throws: ListError.self) { try choose([other]) }
-        #expect(throws: ListError.self) { try choose([other], synced: true) }
-        #expect(throws: ListError.self) { try choose([other], [forged("f", 1, list: "other")], desired: [want(1)]) }
-        #expect(throws: ListError.self) { try choose([elsewhere], [forged("f", 1, list: "elsewhere")], synced: true) }
+    @Test func asksAboutAListThatMayNotBeItsOwn() {
+        let real = [have("h", 1, list: "own")]
+        // Never synced here: a new Mac, or somebody else's list
+        #expect(throws: ListError.self) { try choose([own], real, desired: [want(1)]) }
+        // A record that knows no list, or one that is gone, ends the search by content
+        for record in [OwnershipRecord(listName: "L", listID: nil), OwnershipRecord(listName: "L", listID: "gone"),
+                       OwnershipRecord(listName: "M", listID: "gone")] {
+            #expect(throws: ListError.self) { try choose([own], real, desired: [want(1)], record: record, updating: true) }
+        }
+        #expect(throws: ListError.self) { try choose([other], updating: true) }
+        #expect(throws: ListError.self) { try choose([elsewhere], [forged("f", 1, list: "elsewhere")], updating: true) }
         #expect(throws: ListError.self) {
-            try choose([own, other], [have("a", 1, list: "own"), have("b", 1, list: "other")], desired: [want(1)])
+            try choose([own, other], [have("a", 1, list: "own"), have("b", 1, list: "other")], desired: [want(1)], updating: true)
         }
     }
 
     // MARK: - The reminders
 
-    @Test func keepsItsOwnAndLeavesOthers() {
-        let existing = [
-            have("in-list", 1, "Old title", list: "own"),
-            have("moved", 2, "Old title", list: "x"),       // on record
-            forged("forged", 3, list: "x"),                  // waiting, but not as ledgerdemain writes it
-            forged("forged-ended", 4, list: "x"),            // not waiting: not even looked up
-            have("second", 1, list: "x"),                    // the issue has its reminder already
-        ]
-        let record = OwnershipRecord(listName: "L", listID: "own", reminders: ["moved"])
-        let mine = ownReminders(existing, desired: [want(1), want(2), want(3)], listID: "own", record: record)
-        #expect(mine.map(\.handle) == ["in-list", "moved"])
+    @Test func onlyThoseInItsListAreItsOwn() {
+        let existing = [have("in-list", 1, "Old title", list: "own"), have("moved", 2, list: "x"), forged("forged", 3, list: "x")]
+        let mine = ownReminders(existing, listID: "own")
+        #expect(mine.map(\.handle) == ["in-list"])
+        #expect(ownReminders(existing, listID: nil).isEmpty)
 
-        // So the issue behind a forged one still gets its own reminder
-        let actions = planSync(desired: [want(3)], existing: mine, ended: [])
-        #expect(actions == [.create(want(3))])
-    }
-
-    @Test func findsRemindersMovedBeforeThereWasARecord() {
-        var unplaced = have("unplaced", 2, list: "x")
-        unplaced.title = want(2).title
-        let existing = [have("open", 1, list: "x"), unplaced, have("done", 3, list: "x", done: true), have("stale", 4, "Other", list: "x")]
-        // Labels that changed since don't matter
-        let desired = [want(1, labels: ["l", "decide"]), want(2), want(3), want(4)]
-        #expect(ownReminders(existing, desired: desired, listID: nil, record: nil).map(\.handle) == ["open", "unplaced", "done"])
+        // The issue behind another one gets its own reminder, and a reminder
+        // elsewhere for an issue that isn't waiting isn't even looked up
+        #expect(planSync(desired: [want(2), want(3)], existing: mine, ended: []) == [.create(want(2)), .create(want(3))])
+        #expect(issuesToLookUp(on: "g.example", waiting: [], existing: mine, exclude: []).map(\.number) == [1])
     }
 
     @Test func record() throws {
         let folder = NSTemporaryDirectory() + "ledgerdemain-" + UUID().uuidString
         defer { try? FileManager.default.removeItem(atPath: folder) }
-        let record = OwnershipRecord(listName: "L", listID: "own", reminders: ["a", "b"])
+        let record = OwnershipRecord(listName: "L", listID: "own")
         try record.save(path: folder + "/state/reminders.json")
         #expect(OwnershipRecord.load(path: folder + "/state/reminders.json") == record)
         #expect(OwnershipRecord.load(path: folder + "/none.json") == nil)
+        // One that can't be read isn't the same as none
+        try Data("x".utf8).write(to: URL(fileURLWithPath: folder + "/broken.json"))
+        #expect(OwnershipRecord.load(path: folder + "/broken.json") == OwnershipRecord(listName: "", listID: nil))
         #expect(OwnershipRecord.defaultPath(environment: ["XDG_STATE_HOME": "/s"], home: "/h") == "/s/ledgerdemain/reminders.json")
     }
 }

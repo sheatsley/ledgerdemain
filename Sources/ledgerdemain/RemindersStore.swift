@@ -99,7 +99,8 @@ final class RemindersStore {
     func lists() -> [ReminderList] {
         let account = store.defaultCalendarForNewReminders()?.source?.sourceIdentifier
         return store.calendars(for: .reminder).map {
-            ReminderList(id: $0.calendarIdentifier, name: $0.title, isInDefaultAccount: account != nil && $0.source?.sourceIdentifier == account)
+            ReminderList(id: $0.calendarIdentifier, name: $0.title, isInDefaultAccount: account != nil && $0.source?.sourceIdentifier == account,
+                         account: $0.source?.title ?? "")
         }
     }
 
